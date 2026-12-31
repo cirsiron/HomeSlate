@@ -32,10 +32,10 @@ def _make_settings(tmp_path: Path) -> Settings:
 
 def _mock_response(temperature: int = 8, weather: str = "多云", remaining: int = 1496):
     payload = {
-        "province": "浙江省",
-        "city": "杭州市",
-        "district": "余杭区",
-        "adcode": "330110",
+        "province": "北京市",
+        "city": "北京市",
+        "district": "朝阳区",
+        "adcode": "110105",
         "weather": weather,
         "weather_icon": "101",
         "temperature": temperature,
@@ -85,7 +85,7 @@ def test_skips_fetch_outside_window_and_respects_45min_cache(tmp_path: Path) -> 
     svc = WeatherService(settings)
 
     with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
-        mock_get.return_value = _mock_response(temperature=8, remaining=1496)
+        mock_get.return_value = _mock_response(temperature=8, remaining=1498)
 
         # 23:05 -> 禁止查询
         res_night = asyncio.run(
@@ -106,7 +106,7 @@ def test_skips_fetch_outside_window_and_respects_45min_cache(tmp_path: Path) -> 
         assert snap["temperature"] == 8
         assert snap["temp_min"] == 0
         assert snap["temp_max"] == 11
-        assert snap["credits_remaining"] == 1496
+        assert snap["credits_remaining"] == 1498
 
         # 07:44 -> 仍在 45 分钟缓存期内，不重复请求
         res_fresh = asyncio.run(
@@ -117,7 +117,7 @@ def test_skips_fetch_outside_window_and_respects_45min_cache(tmp_path: Path) -> 
         assert mock_get.call_count == 1
 
         # 07:45 -> 满 45 分钟，重新查询
-        mock_get.return_value = _mock_response(temperature=9, remaining=1494)
+        mock_get.return_value = _mock_response(temperature=9, remaining=1496)
         res_next = asyncio.run(
             svc.refresh_if_due(datetime(2027, 1, 1, 7, 45, tzinfo=TZ))
         )

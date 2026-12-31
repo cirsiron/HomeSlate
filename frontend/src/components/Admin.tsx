@@ -561,6 +561,14 @@ export function Admin({
   const [albumInterval, setAlbumInterval] = useState(10);
   const [albumBusy, setAlbumBusy] = useState(false);
 
+  // Songloft Webhook 一键检测/注册
+  const [webhookUrl, setWebhookUrl] = useState(
+    () => `${window.location.origin}/api/xiaoai/webhook`,
+  );
+  const [webhookBusy, setWebhookBusy] = useState(false);
+  const [webhookStatus, setWebhookStatus] = useState<string | null>(null);
+  const [webhookList, setWebhookList] = useState<string[]>([]);
+
   // 智能录入
   const [ingestText, setIngestText] = useState("");
   const [ingestFile, setIngestFile] = useState<File | null>(null);
@@ -893,6 +901,66 @@ export function Admin({
   const copyIcsUrl = () => {
     void navigator.clipboard?.writeText(icsUrl);
     notify("已复制 .ics 日历订阅链接");
+  };
+
+  const handleCheckWebhooks = async () => {
+    setWebhookBusy(true);
+    try {
+      const res = await api.listSongloftWebhooks();
+      if (!res.configured) {
+        setWebhookList([]);
+        setWebhookStatus("尚未配置 SONGLOFT_TOKEN");
+        notify("尚未配置 SONGLOFT_TOKEN");
+        return;
+      }
+      if (res.error) {
+        setWebhookList([]);
+        setWebhookStatus(`查询失败：${res.error}`);
+        notify("查询 Webhook 失败", res.error);
+        return;
+      }
+      const urls = res.webhooks
+        .map((w) => String(w.url || ""))
+        .filter(Boolean);
+      setWebhookList(urls);
+      setWebhookStatus(
+        urls.length > 0
+          ? `已注册 ${urls.length} 个 Webhook`
+          : "暂未注册任何 Webhook",
+      );
+      notify(
+        urls.length > 0
+          ? `检测到 ${urls.length} 个已注册 Webhook`
+          : "Songloft 中暂未注册 Webhook",
+      );
+    } catch (err) {
+      setWebhookStatus(err instanceof Error ? err.message : "查询失败");
+    } finally {
+      setWebhookBusy(false);
+    }
+  };
+
+  const handleRegisterWebhook = async () => {
+    if (!webhookUrl.trim()) {
+      notify("请先填写 Webhook 地址");
+      return;
+    }
+    setWebhookBusy(true);
+    try {
+      const res = await api.registerSongloftWebhook(webhookUrl.trim());
+      setWebhookStatus(res.message);
+      notify(res.message, webhookUrl.trim());
+      const listed = await api.listSongloftWebhooks();
+      setWebhookList(
+        listed.webhooks.map((w) => String(w.url || "")).filter(Boolean),
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "注册失败";
+      setWebhookStatus(msg);
+      notify("Webhook 注册失败", msg);
+    } finally {
+      setWebhookBusy(false);
+    }
   };
 
   return (
@@ -1489,6 +1557,70 @@ export function Admin({
                       </div>
                     </div>
                   </div>
+
+                  <div className="adm-webhook-box">
+                    <div className="adm-webhook-head">
+                      <span>Webhook 一键注册 / 检测</span>
+                      <div className="adm-webhook-presets">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setWebhookUrl("http://homeslate:8000/api/xiaoai/webhook")
+                          }
+                        >
+                          Compose 同网
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setWebhookUrl(
+                              "http://host.docker.internal:8000/api/xiaoai/webhook",
+                            )
+                          }
+                        >
+                          宿主机
+                        </button>
+                      </div>
+                    </div>
+                    <div className="adm-webhook-row">
+                      <input
+                        type="url"
+                        className="adm-input adm-input-sm"
+                        value={webhookUrl}
+                        onChange={(event) => setWebhookUrl(event.target.value)}
+                        placeholder="http://homeslate:8000/api/xiaoai/webhook"
+                      />
+                      <button
+                        type="button"
+                        className="adm-btn-soft adm-btn-sm"
+                        onClick={() => void handleCheckWebhooks()}
+                        disabled={webhookBusy}
+                      >
+                        检测
+                      </button>
+                      <button
+                        type="button"
+                        className="adm-btn-terracotta adm-btn-sm"
+                        onClick={() => void handleRegisterWebhook()}
+                        disabled={webhookBusy || !health?.songloft_configured}
+                        title={
+                          health?.songloft_configured
+                            ? "幂等注册，已存在不会重复添加"
+                            : "请先在 .env 配置 SONGLOFT_TOKEN"
+                        }
+                      >
+                        {webhookBusy ? "处理中..." : "一键注册"}
+                      </button>
+                    </div>
+                    {(webhookStatus || webhookList.length > 0) && (
+                      <div className="adm-webhook-status">
+                        {webhookStatus && <span>{webhookStatus}</span>}
+                        {webhookList.map((u) => (
+                          <code key={u}>{u}</code>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 {weather && (
@@ -1504,6 +1636,7 @@ export function Admin({
                         上次同步：{formatDate(weather.fetched_at)} {formatTime(weather.fetched_at)}
                       </span>
                     )}
+                    <span>定位不准可在 .env 设 WEATHER_CITY / WEATHER_ADCODE</span>
                   </div>
                 )}
               </section>

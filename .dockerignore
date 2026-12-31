@@ -3,6 +3,7 @@
 .env.*
 .venv
 data
+songloft
 backups
 uploads
 logs

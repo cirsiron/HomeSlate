@@ -142,3 +142,16 @@ export interface WeatherSnapshot {
   forecast: WeatherForecastDay[];
 }
 
+export interface WebhookListResponse {
+  configured: boolean;
+  webhooks: Array<Record<string, unknown>>;
+  error: string | null;
+}
+
+export interface WebhookRegisterResponse {
+  ok: boolean;
+  already_exists: boolean;
+  message: string;
+  webhook: Record<string, unknown> | null;
+}
+

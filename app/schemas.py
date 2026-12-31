@@ -331,3 +331,29 @@ class WeatherResponse(BaseModel):
     wind_power: str | None = None
     humidity: int | float | None = None
     forecast: list[WeatherForecastDay] = Field(default_factory=list)
+
+
+class WebhookRegisterRequest(BaseModel):
+    url: str = Field(min_length=8, max_length=500)
+    name: str = Field(default="HomeSlate", min_length=1, max_length=80)
+
+    @field_validator("url")
+    @classmethod
+    def validate_url(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned.startswith(("http://", "https://")):
+            raise ValueError("Webhook URL 必须以 http:// 或 https:// 开头")
+        return cleaned
+
+
+class WebhookListResponse(BaseModel):
+    configured: bool
+    webhooks: list[dict] = Field(default_factory=list)
+    error: str | None = None
+
+
+class WebhookRegisterResponse(BaseModel):
+    ok: bool
+    already_exists: bool = False
+    message: str
+    webhook: dict | None = None

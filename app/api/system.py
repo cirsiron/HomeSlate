@@ -8,7 +8,15 @@ from fastapi import File, HTTPException, UploadFile
 from fastapi.responses import Response
 from fastapi.responses import FileResponse
 
-from app.schemas import AlbumImportResult, AlbumSettings, HealthResponse, WeatherResponse
+from app.schemas import (
+    AlbumImportResult,
+    AlbumSettings,
+    HealthResponse,
+    WeatherResponse,
+    WebhookListResponse,
+    WebhookRegisterRequest,
+    WebhookRegisterResponse,
+)
 from app.api.deps import get_services
 from app.container import AppServices
 from app.services.calendar import build_ics
@@ -40,6 +48,52 @@ async def health(services: AppServices = Depends(get_services)) -> HealthRespons
 @router.get("/weather", response_model=WeatherResponse)
 async def get_weather(services: AppServices = Depends(get_services)) -> WeatherResponse:
     return WeatherResponse(**services.weather.get_snapshot())
+
+
+@router.get("/songloft/webhooks", response_model=WebhookListResponse)
+async def list_songloft_webhooks(
+    services: AppServices = Depends(get_services),
+) -> WebhookListResponse:
+    if not services.songloft.configured:
+        return WebhookListResponse(
+            configured=False,
+            webhooks=[],
+            error="未配置 SONGLOFT_TOKEN",
+        )
+    try:
+        webhooks = await services.songloft.list_webhooks()
+        return WebhookListResponse(configured=True, webhooks=webhooks)
+    except Exception as exc:
+        return WebhookListResponse(configured=True, webhooks=[], error=str(exc))
+
+
+@router.post("/songloft/webhooks", response_model=WebhookRegisterResponse)
+async def register_songloft_webhook(
+    payload: WebhookRegisterRequest,
+    services: AppServices = Depends(get_services),
+) -> WebhookRegisterResponse:
+    if not services.songloft.configured:
+        raise HTTPException(status_code=400, detail="未配置 SONGLOFT_TOKEN")
+    try:
+        already_exists, webhook = await services.songloft.register_webhook(
+            payload.url,
+            name=payload.name,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"注册 Webhook 失败：{exc}") from exc
+    if already_exists:
+        return WebhookRegisterResponse(
+            ok=True,
+            already_exists=True,
+            message="该 Webhook 地址已注册，无需重复添加",
+            webhook=webhook,
+        )
+    return WebhookRegisterResponse(
+        ok=True,
+        already_exists=False,
+        message="已成功向 Songloft 注册小爱语音 Webhook",
+        webhook=webhook,
+    )
 
 
 @router.get("/album/settings", response_model=AlbumSettings)

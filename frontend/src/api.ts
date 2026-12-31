@@ -10,6 +10,8 @@ import type {
   ItemStatus,
   UndoResponse,
   WeatherSnapshot,
+  WebhookListResponse,
+  WebhookRegisterResponse,
 } from "./types";
 
 async function request<T>(input: RequestInfo | URL, init?: RequestInit): Promise<T> {
@@ -89,6 +91,21 @@ export const api = {
 
   getWeather(): Promise<WeatherSnapshot> {
     return request<WeatherSnapshot>("/api/weather");
+  },
+
+  listSongloftWebhooks(): Promise<WebhookListResponse> {
+    return request<WebhookListResponse>("/api/songloft/webhooks");
+  },
+
+  registerSongloftWebhook(
+    url: string,
+    name = "HomeSlate",
+  ): Promise<WebhookRegisterResponse> {
+    return request<WebhookRegisterResponse>("/api/songloft/webhooks", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url, name }),
+    });
   },
 
   getAlbumSettings(): Promise<AlbumSettings> {

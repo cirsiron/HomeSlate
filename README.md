@@ -1,14 +1,15 @@
 # HomeSlate
 
-单人维护、全家只读的家庭公告栏与智能提醒系统。
+家庭公告栏与智能提醒系统
 
 后端使用 FastAPI + SQLite，平板端是 React 横屏看板，支持 `/admin` 后台、SSE 实时同步、日/周/月/年/间隔重复、公农历倒计时、小爱语音录入与销项、Songloft TTS 回执、定时播报、飞书长连接、每日备份与 `.ics` 订阅。
 
 ## 已实现功能
 
-- 3 区横屏公告栏：顶部强提醒 + 倒计时胶囊、左侧 7 天日程轴、右侧常驻清单
-- 平板长按 0.5 秒销项，5 秒内可撤销；后台、平板、语音状态通过 SSE 实时同步
-- `/admin` 快速增删改查、文字/拍照智能录入、状态筛选与恢复
+- **5:7 双栏单屏零滚动公告栏**：顶部可选超薄强提醒横幅；左栏为微暖杏渐变时钟主卡（实时天气、公农历、可交互 7 日日历）与纪念日/倒计时；右栏为合并日程卡（今日安排 + 即将到来）与常驻清单 / 居家瞬间画廊（支持真实相册与 3 套暖调矢量场景切换）
+- 平板长按 0.5 秒销项，5 秒内可撤销；后台、平板、语音与天气状态通过 SSE 实时同步
+- **三视图 `/admin` 控制台**：`事项控制台`（智能录入 Hero 卡 + 动态字段新建 + 分类计数列表）、`家庭相册`（全宽 16:10 画廊）、`系统与小爱`（服务状态、触发词速查、Webhook 一键检测/注册、天气积分状态、`.ics` 订阅）
+- **实时天气（UAPI 匿名免注册）**：默认 `07:00–23:00` 每 45 分钟拉取一次并持久化缓存，其余时段不请求，前端只读缓存零额外积分消耗
 - SQLite 单表数据模型，周期规则与农历/倒计时计算全部走确定性代码
 - 小爱 Webhook 触发词过滤、`(device_id, timestamp_ms)` 去重、后台异步处理
 - Pydantic `VoiceAction` Schema；LLM 不可用时回退到确定性文本解析
@@ -20,6 +21,43 @@
 - 飞书机器人 WebSocket 长连接（可选），支持文字与图片消息
 - 标准 `.ics` 只读订阅：`/api/calendar.ics`
 - 家庭相册：常驻清单清空后自动展示本机相册，默认 10 秒轮换；后台可修改间隔，支持选择本地文件夹或多张图片导入
+
+## 给 AI Agent 的一键安装启动 Prompt
+
+如果你使用 Claude Code、Codex、Cursor、Antigravity 等 AI 编程助手，可以直接把下面整段复制到对话框，让它自动完成安装、启动与验证：
+
+```markdown
+请帮我在当前机器上安装并启动 HomeSlate（家庭公告栏与智能提醒系统）。
+
+执行步骤：
+1. 环境检查：确认当前在 HomeSlate 项目根目录；检查是否安装 Docker 与 Docker Compose（优先用 Docker 部署），以及端口 8000（和可选的 58091）是否被占用。若无 Docker，则检查 Python 3.12+、uv 和 Node.js 20+ 改用本机启动。
+2. 准备配置文件：
+   - 如果不存在 .env，执行 `cp .env.example .env`（切勿覆盖已有 .env 或打印任何密钥）。
+   - 如果不存在 ./data/family_profile.yaml 且使用 Docker 部署，可执行 `mkdir -p data && cp -n family_profile.example.yaml data/family_profile.yaml`（若已有 ./family_profile.yaml 则优先复制它）。
+3. 询问我的可选需求（如果我没提前说明，直接用默认最小可用模式先启动，再告知我后续可补配）：
+   - 是否需要同时启动内置 Songloft（用于小爱音箱语音录入和 TTS 播报）：
+     - 需要且无现成 Songloft：在 .env 中设置 `SONGLOFT_DOCKER_URL=http://songloft:58091` 和强密码 `SONGLOFT_ADMIN_PASSWORD`，启动时加 `--profile songloft`。
+     - 宿主机已有 Songloft：保持默认 `host.docker.internal:58091`（Docker）或 `127.0.0.1:58091`（本机）。
+     - 暂不需要：直接默认模式启动。
+   - 是否需要固定天气城市（如果本机走代理或出口 IP 在海外，建议填写 `WEATHER_CITY` 或 `WEATHER_ADCODE`；否则留空自动定位）。
+   - 若 8000 端口被占用，改用 `HOST_PORT=<空闲端口>` 并告知我实际访问端口。
+4. 安装与启动：
+   - Docker 模式（推荐）：
+     - 默认：`docker compose up -d --build`
+     - 含内置 Songloft：`docker compose --profile songloft up -d --build`
+   - 本机模式（无 Docker）：
+     - `uv sync --extra feishu`
+     - `cd frontend && npm ci && npm run build && cd ..`
+     - 后台或前台启动：`uv run uvicorn app.main:app --host 0.0.0.0 --port 8000`
+5. 验证启动结果：
+   - 调用 `GET http://127.0.0.1:<端口>/api/health`，确认返回 `status: "ok"` 且 `scheduler_running: true`。
+   - 检查 `/`, `/admin`, `/api/board`, `/api/weather`, `/manifest.webmanifest` 均返回 200。
+   - 不要为了测试天气反复请求外部接口（`/api/weather` 只读本地缓存）。
+6. 完成后向我汇报：
+   - 局域网访问地址：平板看板 `http://<局域网IP>:<端口>/`、管理后台 `http://<局域网IP>:<端口>/admin`、健康检查与 `.ics` 日历订阅地址。
+   - 若启用了内置 Songloft，提醒我去 `http://<局域网IP>:58091` 登录并启用 MIoT 插件、绑定小米账号、生成 Personal Access Token 填入 `.env` 的 `SONGLOFT_TOKEN` 后重启容器，再到 `/admin` 的「系统与小爱」页点击「一键注册」Webhook（Compose 同网地址为 `http://homeslate:8000/api/xiaoai/webhook`）。
+   - 平板上屏提示：长期亮屏推荐 Fully Kiosk Browser；若用 Android Chrome 安装 PWA 且走局域网 HTTP，需在 `chrome://flags/#unsafely-treat-insecure-origin-as-secure` 填入 `http://<局域网IP>:<端口>` 并重启 Chrome（小米 HyperOS 需允许后台弹出界面与通知）。
+```
 
 ## 快速开始
 
@@ -81,6 +119,23 @@ LLM_MODEL=
 
 `family_profile.yaml` 会作为家庭常识上下文注入 Prompt，不进入数据库。
 
+### 天气（UAPI）
+
+默认使用免费免注册的 [UAPI 天气接口](https://uapis.cn/api/v1/misc/weather)（匿名约 1,500 积分/月 ≈ 750 次），无需填写 Key：
+
+```dotenv
+WEATHER_ENABLED=true
+WEATHER_CITY=
+WEATHER_ADCODE=
+WEATHER_REFRESH_MINUTES=45
+WEATHER_ACTIVE_START_HOUR=7
+WEATHER_ACTIVE_END_HOUR=23
+```
+
+- 默认 `07:00–23:00` 每 45 分钟查询一次（约 22 次/天 ≈ 660 次/月），其余时段完全不请求。
+- 结果持久化缓存至 `data/weather_cache.json`，前端 `/api/weather` 与刷新页面只读缓存，不消耗积分。
+- **定位提醒**：默认按服务器出口 IP 自动定位；如果机器走了代理或出口 IP 位于海外导致城市不准，请显式填写 `WEATHER_CITY`（如 `北京市`）或 `WEATHER_ADCODE`（如 `110105`）。
+
 ### Songloft
 
 本机 Songloft 默认监听 `58091`，默认配置为：
@@ -90,45 +145,46 @@ SONGLOFT_BASE_URL=http://127.0.0.1:58091
 SONGLOFT_TOKEN=
 SONGLOFT_TTS_PATH=/api/v1/jsplugin/miot/mina/tts
 SONGLOFT_HEALTH_PATH=/api/v1/jsplugin/miot/mina/devices
+SONGLOFT_WEBHOOK_PATH=/api/v1/jsplugin/miot/conversation/webhooks
 SONGLOFT_ACCOUNT_ID=
 SONGLOFT_DEVICE_ID=
 ```
 
 在 Songloft 中生成 Personal Access Token 填入 `SONGLOFT_TOKEN`。如果 `SONGLOFT_ACCOUNT_ID` / `SONGLOFT_DEVICE_ID` 留空，HomeSlate 会通过 `mina/devices` 自动选择最近选中的小爱设备；语音即时回执会优先回原 Webhook 的 `account_id` / `device_id`。
 
-在 Songloft 的 MIoT 插件“对话监听”中开启受管设备，并注册 Webhook：
+在 Songloft 的 MIoT 插件“对话监听”中开启受管设备后，直接打开 `/admin` → **「系统与小爱」** → **「Webhook 一键注册 / 检测」**（支持一键切换 Compose 同网 `http://homeslate:8000/api/xiaoai/webhook` 与宿主机 `http://host.docker.internal:8000/api/xiaoai/webhook` 预设）。
+
+也可手动调用命令注册：
 
 ```bash
 curl -X POST 'http://127.0.0.1:58091/api/v1/jsplugin/miot/conversation/webhooks' \
   -H 'Content-Type: application/json' \
   -H 'Authorization: Bearer <SONGLOFT_TOKEN>' \
-  -d '{"url":"http://127.0.0.1:8000/api/xiaoai/webhook","name":"HomeSlate"}'
+  -d '{"url":"http://host.docker.internal:8000/api/xiaoai/webhook","name":"HomeSlate"}'
 ```
-
-容器部署时，Webhook 地址改成 `http://host.docker.internal:8000/api/xiaoai/webhook`（或同一 compose 网络中的服务名），`.env` 中把 `SONGLOFT_BASE_URL` 改成 `http://host.docker.internal:58091`。
 
 ## 小爱语音口令
 
 固定触发词与实现：
 
-| 意图 | 触发词 | 行为 |
-| --- | --- | --- |
-| 新增 | `小黑板记一下…` / `家里记一下…` | 解析并创建事项 |
-| 销项 | `小黑板完成了…` / `划掉…` | 仅本次 `complete_once`，周期规则保留 |
-| 撤销 | `小黑板撤销上一条` | 撤销该设备上一条记录 |
-| 取消规则 | `小黑板取消…` / `小黑板删除…` / `家里取消…` | 只有明确说取消/删除才 `delete_rule`，归档规则 |
+| 意图     | 触发词                                | 行为                                          |
+| -------- | ------------------------------------- | --------------------------------------------- |
+| 新增     | `看板记一下…` / `家里记一下…`         | 解析并创建事项                                |
+| 销项     | `看板完成了…` / `划掉…`               | 仅本次 `complete_once`，周期规则保留          |
+| 撤销     | `看板撤销上一条`                      | 撤销该设备上一条记录                          |
+| 取消规则 | `看板取消…` / `看板删除…` / `家里取消…` | 只有明确说取消/删除才 `delete_rule`，归档规则 |
 
-为方便短口令，上述“小黑板”前缀也兼容“看板”别名。
+上述 `看板` 前缀同时兼容 `小黑板` 别名。
 
 支持示例：
 
-- `小黑板记一下明天下午3点带娃体检`
-- `小黑板记一下每周一三五吃维生素`
-- `小黑板记一下每3天浇花`
-- `小黑板记一下农历八月十五妈妈生日`
-- `小黑板完成了浇花`
-- `小黑板取消浇花`
-- `小黑板撤销上一条`
+- `看板记一下明天下午3点带娃体检`
+- `看板记一下每周一三五吃维生素`
+- `看板记一下每3天浇花`
+- `看板记一下农历八月十五妈妈生日`
+- `看板完成了浇花`
+- `看板取消浇花`
+- `看板撤销上一条`
 
 Webhook 立即返回 `200 OK`，解析、写库和 TTS 在后台执行。
 
@@ -154,23 +210,51 @@ FEISHU_DOMAIN=https://open.feishu.cn
 
 启动服务后 APScheduler 自动运行：
 
-| 时间 | 任务 |
-| --- | --- |
-| 每日 00:05 | 归档过期一次性日程、轮转周期任务、安排纪念日预警播报 |
-| 每 60 秒 | 扫描到点的 `remind_at` 并调用 Songloft TTS |
-| 每日 03:00 | SQLite 压缩备份到 `BACKUP_DIR`，默认保留 14 天 |
+| 时间       | 任务                                                             |
+| ---------- | ---------------------------------------------------------------- |
+| 每日 00:05 | 归档过期一次性日程、轮转周期任务、安排纪念日预警播报             |
+| 每 60 秒   | 扫描到点的 `remind_at` 并调用 Songloft TTS；检查天气缓存是否到期 |
+| 每日 03:00 | SQLite 压缩备份到 `BACKUP_DIR`，默认保留 14 天                   |
 | 每日 09:00 | 巡检 Songloft 设备/登录态，异常时 POST 到 `HEALTH_ALERT_WEBHOOK` |
 
 `HEALTH_ALERT_WEBHOOK` 可以是飞书机器人 Webhook，也可以是任意接收 `{"text": ..., "message": ...}` 的 Webhook。
 
-## 平板与 Fully Kiosk Browser
+## 平板端上屏与 Fully Kiosk Browser
 
-1. 平板与 Mac 连接同一局域网，访问 `http://<Mac固定IP>:8000`。
-2. Fully Kiosk 中启用前置摄像头移动侦测、无人息屏、防误退出。
-3. 看板在 23:00–07:00 自动切换暗色主题，也可用 `?theme=dark` / `?theme=light` 临时指定。
-4. 常驻清单需要长按 0.5 秒；完成底部会出现 5 秒撤销条。
-5. 看板每 30 秒收到服务端心跳，超过 60 秒无心跳会主动重建 `EventSource`；亮屏、恢复网络时自动全量拉取 `/api/items`。
-6. 夜间彻底关闭亮屏检测、闲置 10 分钟进入相册屏保，在 Fully Kiosk 本体中配置。
+1. 平板与服务器连接同一局域网，访问 `http://<服务器固定IP>:8000`。
+2. **客厅长期亮屏推荐：Fully Kiosk Browser**（官方包名 `de.ozerov.fully`，免折腾 HTTPS 与 WebAPK 打包，无地址栏，支持分时段亮屏/休眠与人来亮屏）：
+
+   从屏幕左边缘向右滑打开 Fully Kiosk 设置，按以下建议配置：
+
+   | 设置路径 | 推荐值 | 说明 |
+   | --- | --- | --- |
+   | `Web Content Settings → Start URL` | `http://<服务器固定IP>:8000/` | 看板地址 |
+   | `Toolbars and Appearance` | 隐藏导航栏 / 状态栏 / 操作栏 | 纯全屏展示 |
+   | `Device Management → Screen Off Timer (PLUS)` | `120` 秒 | 无人时自动息屏（首次启用需授予 **Device Administrator**） |
+   | `Device Management → Keep Screen On` | **开启** | 交由 Fully Kiosk 统一控制息屏计时 |
+   | `Device Management → Unlock Screen` | **开启** | 亮屏直接进入看板 |
+   | `Power Settings → Schedule Wakeup and Sleep (PLUS)` | `07:00` 亮屏 / `23:00` 休眠 | 每日定时进入活跃与夜间休眠时段 |
+   | `Motion Detection (PLUS) → Enable Visual Motion Detection` | **开启** | 使用前置摄像头本地检测（不录像不上传） |
+   | `Motion Detection (PLUS) → Detector Sensitivity` | `50` | 默认 90 偏敏感，误唤醒调低、不灵敏调高 |
+   | `Motion Detection (PLUS) → Detector Frame Rate` | `1`–`2` FPS | 降低发热与待机功耗，不影响日常走近亮屏 |
+   | `Motion Detection (PLUS) → Turn Screen On on Motion` | **开启** | 检测到人走近自动亮屏 |
+   | `Motion Detection (PLUS) → Turn Screen Off in Darkness` | **开启** | 关灯后自动息屏，夜间更省电不刺眼 |
+   | `Kiosk Mode (PLUS)` | 调试稳定后再开 | 开启后防止误退出，需设退出 PIN |
+
+   **小米 HyperOS / Android 14 必做权限**：
+   - 锁屏密码设为「无」（避免亮屏卡在锁屏界面）。
+   - 应用信息中允许：**相机**、**通知**、**修改系统设置**、**显示悬浮窗**、**自启动**、**后台弹出界面**。
+   - 省电策略设为 **无限制**，并在多任务界面给 Fully Kiosk **下拉加锁**。
+   - *说明：前置摄像头为固态 CMOS 元件，持续低帧率取流对镜头本身影响极小，但会增加轻微发热与电池耗电；建议配合 `1–2 FPS` 与电池保护（`30%–80%`）。*
+   - *说明：`Screen Off Timer`、`Schedule` 与 `Motion Detection` 属于 PLUS 功能，未购买授权前可免费试用体验（屏幕会有水印）；若不想常开摄像头，也可改用 **米家毫米波人在传感器** 联动唤醒。*
+
+3. **Android Chrome 安装 PWA 避坑说明**：
+   - 局域网明文 **`http://<IP>:8000`** 会被 Chrome 视为非安全上下文并禁用 Service Worker，且私有局域网 IP 无法被 Google 的 WebAPK 服务器校验打包，通常只能创建「桌面快捷方式」（点开仍在浏览器标签页打开）。
+   - 如仍需在局域网 HTTP 下启用 Service Worker：打开 `chrome://flags/#unsafely-treat-insecure-origin-as-secure`，填入完整地址（如 `http://192.168.x.x:8000`，不要带末尾 `/`），设为 `Enabled` 并重启 Chrome（小米 HyperOS 建议先放开后台弹出界面与通知权限，或强行停止后重开）。
+   - 若要真正的独立窗口 PWA，建议通过 Tailscale Serve / Caddy 为看板配置可访问的 **HTTPS 域名**。
+4. **昼夜主题规则**：默认 `07:00–22:59` 为浅色、`23:00–06:59` 为暗色；右上角按钮可手动切换，**手动选择在当前周期内保持生效，跨入下一周期（`07:00` 或 `23:00`）才恢复自动切换**；也可用 `?theme=dark` / `?theme=light` 临时指定。
+5. 事项需要长按 0.5 秒销项，完成后底部出现 5 秒撤销条。
+6. 看板每 30 秒收到服务端心跳，超过 60 秒无心跳会主动重建 `EventSource`；亮屏、恢复网络时自动全量拉取。
 
 ## Mac 7×24 运行
 
@@ -217,12 +301,29 @@ tail -f logs/homeslate.err.log
 
 ### Docker
 
+仅启动 HomeSlate（不需要小爱语音，或宿主机已有现成 Songloft）：
+
 ```bash
 cp .env.example .env
 docker compose up -d --build
 ```
 
-容器通过 `./data:/data` 持久化数据库、上传图片、家庭相册和备份，`.env`、`data/` 都不会进入镜像。
+没有现成 Songloft、希望**一键同时启动 HomeSlate + Songloft**：
+
+1. 在 `.env` 中设置：
+   ```dotenv
+   SONGLOFT_DOCKER_URL=http://songloft:58091
+   SONGLOFT_ADMIN_USERNAME=admin
+   SONGLOFT_ADMIN_PASSWORD=请改为强密码
+   ```
+2. 执行：
+   ```bash
+   docker compose --profile songloft up -d --build
+   ```
+3. 打开 `http://<IP>:58091` 登录 Songloft，安装/启用 MIoT 插件并登录小米账号，生成 Personal Access Token 填入 `.env` 的 `SONGLOFT_TOKEN`，再 `docker compose --profile songloft up -d` 让 HomeSlate 生效。
+4. 在 Songloft 的 MIoT 插件「对话监听」中注册 Webhook：`http://homeslate:8000/api/xiaoai/webhook`。
+
+容器通过 `./data:/data` 持久化数据库、上传图片、家庭相册、天气缓存和备份；`songloft` 服务通过 `./songloft/data:/app/data` 和 `./songloft/music:/app/music` 持久化配置与音乐库。`.env`、`data/`、`songloft/` 均已加入 `.gitignore` 与 `.dockerignore`，不会进入版本库或镜像。
 
 ### 远程访问
 
@@ -260,24 +361,27 @@ git ls-files --cached --others --exclude-standard \
 
 ## API 摘要
 
-| 方法 | 路径 | 用途 |
-| --- | --- | --- |
-| `GET` | `/api/board` | 看板 3 区聚合数据 |
-| `GET` | `/api/items` | 事项列表，支持 `status` / `include_done` / `include_archived` |
-| `POST` | `/api/items` | 新建事项 |
-| `PATCH` | `/api/items/{id}` | 修改事项或状态 |
-| `DELETE` | `/api/items/{id}` | 默认归档；`?hard=true` 永久删除 |
-| `POST` | `/api/items/{id}/complete` | 完成一次并返回撤销 Token |
-| `POST` | `/api/undo/{token}` | 撤销完成/归档 |
-| `GET` | `/api/events` | SSE：心跳、重连提示、事项变更 |
-| `POST` | `/api/xiaoai/webhook` | Songloft 小爱语音 Webhook |
-| `POST` | `/api/ingest` | H5/飞书文字或图片智能录入 |
-| `GET` | `/api/album/settings` | 家庭相册照片和轮换间隔 |
-| `PUT` | `/api/album/settings` | 修改相册轮换间隔 |
-| `POST` | `/api/album/photos` | 批量导入本地图片 |
-| `DELETE` | `/api/album/photos/{id}` | 删除一张相册照片 |
-| `GET` | `/api/calendar.ics` | 只读日历订阅 |
-| `GET` | `/api/health` | 服务、调度器、LLM、Songloft、飞书状态 |
+| 方法     | 路径                       | 用途                                                          |
+| -------- | -------------------------- | ------------------------------------------------------------- |
+| `GET`    | `/api/board`               | 看板聚合数据（强提醒、纪念日、日程、清单）                    |
+| `GET`    | `/api/weather`             | UAPI 天气缓存快照（只读本地缓存，不消耗积分）                 |
+| `GET`    | `/api/songloft/webhooks`   | 查询 Songloft 已注册的小爱语音 Webhook                        |
+| `POST`   | `/api/songloft/webhooks`   | 幂等一键注册 Songloft 小爱语音 Webhook                        |
+| `GET`    | `/api/items`               | 事项列表，支持 `status` / `include_done` / `include_archived` |
+| `POST`   | `/api/items`               | 新建事项                                                      |
+| `PATCH`  | `/api/items/{id}`          | 修改事项或状态                                                |
+| `DELETE` | `/api/items/{id}`          | 默认归档；`?hard=true` 永久删除                               |
+| `POST`   | `/api/items/{id}/complete` | 完成一次并返回撤销 Token                                      |
+| `POST`   | `/api/undo/{token}`        | 撤销完成/归档                                                 |
+| `GET`    | `/api/events`              | SSE：心跳、重连提示、事项变更                                 |
+| `POST`   | `/api/xiaoai/webhook`      | Songloft 小爱语音 Webhook                                     |
+| `POST`   | `/api/ingest`              | H5/飞书文字或图片智能录入                                     |
+| `GET`    | `/api/album/settings`      | 家庭相册照片和轮换间隔                                        |
+| `PUT`    | `/api/album/settings`      | 修改相册轮换间隔                                              |
+| `POST`   | `/api/album/photos`        | 批量导入本地图片                                              |
+| `DELETE` | `/api/album/photos/{id}`   | 删除一张相册照片                                              |
+| `GET`    | `/api/calendar.ics`        | 只读日历订阅                                                  |
+| `GET`    | `/api/health`              | 服务、调度器、LLM、Songloft、飞书状态                         |
 
 ## 测试
 

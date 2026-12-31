@@ -1,5 +1,5 @@
 :root {
-  color-scheme: light;
+  color-scheme: only light;
   --bg: #f4f2ed;
   --bg-glow-1: rgba(217, 107, 67, 0.04);
   --bg-glow-2: rgba(61, 139, 110, 0.04);
@@ -47,7 +47,7 @@
 }
 
 [data-theme="night"] {
-  color-scheme: dark;
+  color-scheme: only dark;
   --bg: #111214;
   --bg-glow-1: rgba(217, 107, 67, 0.05);
   --bg-glow-2: rgba(74, 222, 128, 0.03);
@@ -1571,15 +1571,17 @@ a {
 }
 
 .hero-icon-btn {
-  width: 30px;
-  height: 30px;
+  width: 38px;
+  height: 38px;
   border: 0;
   border-radius: 999px;
   background: transparent;
   color: var(--ink);
   display: grid;
   place-items: center;
-  opacity: 0.35;
+  opacity: 0.42;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
   transition: opacity 0.2s ease, background-color 0.2s ease;
   flex: none;
 }
@@ -2122,7 +2124,42 @@ a {
   font-weight: 600;
 }
 
-/* 长按环形勾选按钮 */
+/* 整行长按进度交互 */
+.long-press-row {
+  position: relative;
+  overflow: hidden;
+  cursor: pointer;
+  touch-action: pan-y;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.14s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.long-press-row.is-pressing {
+  transform: scale(0.988);
+}
+
+.long-press-row.is-disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.long-press-row > *:not(.long-press-row-fill) {
+  position: relative;
+  z-index: 1;
+}
+
+.long-press-row-fill {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background: var(--accent-soft);
+  transform-origin: left center;
+  pointer-events: none;
+  border-radius: inherit;
+}
+
+/* 长按环形勾选指示器 */
 .long-press {
   position: relative;
   flex: none;
@@ -2135,19 +2172,12 @@ a {
   color: var(--accent);
   display: grid;
   place-items: center;
-  touch-action: none;
-  -webkit-tap-highlight-color: transparent;
+  pointer-events: none;
   transition: transform 0.15s ease;
 }
 
-.long-press:active,
 .long-press.is-pressing {
-  transform: scale(0.95);
-}
-
-.long-press:disabled {
-  opacity: 0.5;
-  cursor: wait;
+  transform: scale(0.94);
 }
 
 .long-press > svg {
@@ -4452,9 +4482,93 @@ a {
 .adm-weather-meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 14px;
+  gap: 10px 14px;
   font-size: 12px;
   color: var(--muted);
+}
+
+.adm-webhook-box {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.65);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+[data-theme="night"] .adm-webhook-box {
+  background: rgba(0, 0, 0, 0.2);
+}
+
+.adm-webhook-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.adm-webhook-presets {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.adm-webhook-presets button {
+  border: 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.85);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.adm-webhook-presets button:hover {
+  background: #ffffff;
+  color: var(--ink);
+}
+
+[data-theme="night"] .adm-webhook-presets button {
+  background: rgba(255, 255, 255, 0.08);
+  color: #c9bfb4;
+}
+
+.adm-webhook-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.adm-webhook-row input {
+  flex: 1;
+  min-width: 180px;
+  background: #ffffff;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+}
+
+[data-theme="night"] .adm-webhook-row input {
+  background: rgba(0, 0, 0, 0.28);
+}
+
+.adm-webhook-status {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.adm-webhook-status code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: #3d8b6e;
+  word-break: break-all;
 }
 
 .adm-db-box {

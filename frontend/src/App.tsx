@@ -3,11 +3,47 @@ import { Admin } from "./components/Admin";
 import { Board } from "./components/Board";
 import { DownloadIcon } from "./components/Icons";
 import { XIcon } from "./components/Icons";
-import { applyTheme, readStoredTheme, resolveTheme, storeTheme } from "./theme";
+import {
+  applyTheme,
+  clearThemeQueryParam,
+  readStoredTheme,
+  resolveTheme,
+  storeTheme,
+} from "./theme";
 import type { Theme } from "./theme";
+
+const INSTALL_DISMISSED_KEY = "homeslate-install-dismissed";
+const INSTALL_DONE_KEY = "homeslate-installed";
+const DISMISS_TTL_MS = 30 * 86_400_000;
 
 function isAdminRoute(): boolean {
   return window.location.pathname.startsWith("/admin");
+}
+
+function isStandaloneOrKiosk(): boolean {
+  if (typeof window === "undefined") return false;
+  if ("fully" in window || /FullyKiosk/i.test(window.navigator.userAgent)) {
+    return true;
+  }
+  const nav = window.navigator as Navigator & { standalone?: boolean };
+  if (nav.standalone === true) return true;
+  return (
+    window.matchMedia("(display-mode: standalone)").matches ||
+    window.matchMedia("(display-mode: fullscreen)").matches ||
+    window.matchMedia("(display-mode: minimal-ui)").matches
+  );
+}
+
+function shouldSuppressInstallPrompt(): boolean {
+  if (isStandaloneOrKiosk()) return true;
+  try {
+    if (window.localStorage.getItem(INSTALL_DONE_KEY) === "1") return true;
+    const dismissedAt = window.localStorage.getItem(INSTALL_DISMISSED_KEY);
+    if (!dismissedAt) return false;
+    return Date.now() - new Date(dismissedAt).getTime() < DISMISS_TTL_MS;
+  } catch {
+    return false;
+  }
 }
 
 export default function App() {
@@ -16,7 +52,10 @@ export default function App() {
   const [updateReady, setUpdateReady] = useState(false);
   const [waitingWorker, setWaitingWorker] = useState<ServiceWorker | null>(null);
   const [installPrompt, setInstallPrompt] = useState<
-    (Event & { prompt: () => Promise<void> }) | null
+    (Event & {
+      prompt: () => Promise<void>;
+      userChoice?: Promise<{ outcome: "accepted" | "dismissed" }>;
+    }) | null
   >(null);
   const [installVisible, setInstallVisible] = useState(false);
 
@@ -95,18 +134,29 @@ export default function App() {
 
   useEffect(() => {
     const syncTheme = () => {
-      const next = resolveTheme(readStoredTheme());
+      const now = new Date();
+      const next = resolveTheme(readStoredTheme(now), now);
       applyTheme(next);
-      setTheme(next);
+      setTheme((prev) => (prev === next ? prev : next));
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        syncTheme();
+      }
     };
     syncTheme();
     const timer = window.setInterval(syncTheme, 60_000);
-    return () => window.clearInterval(timer);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, []);
 
   const toggleTheme = () => {
     const next: Theme = theme === "night" ? "day" : "night";
-    storeTheme(next);
+    clearThemeQueryParam();
+    storeTheme(next, new Date());
     applyTheme(next);
     setTheme(next);
   };
@@ -118,29 +168,56 @@ export default function App() {
 
   const dismissInstall = useCallback(() => {
     setInstallVisible(false);
+    setInstallPrompt(null);
     try {
-      window.localStorage.setItem("homeslate-install-dismissed", new Date().toISOString());
+      window.localStorage.setItem(INSTALL_DISMISSED_KEY, new Date().toISOString());
     } catch {
       return;
     }
   }, []);
 
+  const triggerInstall = useCallback(async () => {
+    const promptEvent = installPrompt;
+    setInstallVisible(false);
+    setInstallPrompt(null);
+    if (!promptEvent) return;
+    try {
+      await promptEvent.prompt();
+      const choice = promptEvent.userChoice ? await promptEvent.userChoice : null;
+      if (choice?.outcome === "accepted") {
+        window.localStorage.setItem(INSTALL_DONE_KEY, "1");
+      } else {
+        window.localStorage.setItem(INSTALL_DISMISSED_KEY, new Date().toISOString());
+      }
+    } catch {
+      try {
+        window.localStorage.setItem(INSTALL_DISMISSED_KEY, new Date().toISOString());
+      } catch {
+        return;
+      }
+    }
+  }, [installPrompt]);
+
   useEffect(() => {
     const onBeforeInstallPrompt = (event: Event) => {
+      if (shouldSuppressInstallPrompt()) return;
       event.preventDefault();
-      setInstallPrompt(event as Event & { prompt: () => Promise<void> });
-      try {
-        const dismissedAt = window.localStorage.getItem("homeslate-install-dismissed");
-        const dismissed =
-          dismissedAt && Date.now() - new Date(dismissedAt).getTime() < 14 * 86400000;
-        if (!dismissed) setInstallVisible(true);
-      } catch {
-        setInstallVisible(true);
-      }
+      setInstallPrompt(
+        event as Event & {
+          prompt: () => Promise<void>;
+          userChoice?: Promise<{ outcome: "accepted" | "dismissed" }>;
+        },
+      );
+      setInstallVisible(true);
     };
     const onInstalled = () => {
       setInstallVisible(false);
       setInstallPrompt(null);
+      try {
+        window.localStorage.setItem(INSTALL_DONE_KEY, "1");
+      } catch {
+        return;
+      }
     };
     window.addEventListener("beforeinstallprompt", onBeforeInstallPrompt);
     window.addEventListener("appinstalled", onInstalled);
@@ -173,10 +250,7 @@ export default function App() {
             <button
               type="button"
               className="primary-button"
-              onClick={() => {
-                void installPrompt.prompt();
-                setInstallVisible(false);
-              }}
+              onClick={() => void triggerInstall()}
             >
               <DownloadIcon size={16} />
               安装

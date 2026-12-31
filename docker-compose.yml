@@ -3,17 +3,53 @@ services:
     build: .
     restart: unless-stopped
     ports:
-      - "8000:8000"
+      - "${HOST_PORT:-8000}:8000"
     env_file:
       - .env
     environment:
+      TZ: ${TIMEZONE:-Asia/Shanghai}
       DATABASE_PATH: /data/homeslate.db
       FAMILY_PROFILE_PATH: /data/family_profile.yaml
       UPLOADS_DIR: /data/uploads
+      ALBUM_DIR: /data/album
       BACKUP_DIR: /data/backups
-      SONGLOFT_BASE_URL: http://host.docker.internal:58091
+      WEATHER_CACHE_PATH: /data/weather_cache.json
+      # 使用宿主机已有 Songloft 时默认 host.docker.internal:58091（不会被 .env 里的 127.0.0.1 覆盖）；
+      # 若启用下方 --profile songloft，请在 .env 中设置 SONGLOFT_DOCKER_URL=http://songloft:58091
+      SONGLOFT_BASE_URL: ${SONGLOFT_DOCKER_URL:-http://host.docker.internal:58091}
     volumes:
       - ./data:/data
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  # 可选：没有现成 Songloft 时，通过 `docker compose --profile songloft up -d` 一键拉起
+  songloft:
+    image: songloft/songloft:latest
+    profiles:
+      - songloft
+    restart: unless-stopped
+    ports:
+      - "${SONGLOFT_PORT:-58091}:58091"
+    volumes:
+      - ./songloft/data:/app/data     # songloft.db / settings.db / jsplugins_data（米家 token、口令词、插件配置）
+      - ./songloft/music:/app/music
+    environment:
+      TZ: ${TIMEZONE:-Asia/Shanghai}
+      LISTEN_PORT: "58091"
+      ADMIN_USERNAME: ${SONGLOFT_ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD: ${SONGLOFT_ADMIN_PASSWORD:-admin} # 部署后请在 .env 中改为强密码
+      # PUID: "1000"
+      # PGID: "1000"
 

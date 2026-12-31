@@ -130,3 +130,47 @@ class SongloftClient:
             return False, "未发现可用小爱设备，请检查小米登录态"
         return True, f"Songloft 正常，在线设备 {device_count} 台"
 
+    async def list_webhooks(self) -> list[dict[str, Any]]:
+        if not self.configured:
+            return []
+        async with httpx.AsyncClient(timeout=8.0) as client:
+            response = await client.get(
+                self._url(self.settings.songloft_webhook_path),
+                headers=self._headers(),
+            )
+            response.raise_for_status()
+            payload = response.json()
+        if isinstance(payload, dict) and payload.get("success") is False:
+            raise RuntimeError(payload.get("error") or "Songloft Webhook 查询失败")
+        data = payload.get("data") if isinstance(payload, dict) else payload
+        if isinstance(data, list):
+            return [entry for entry in data if isinstance(entry, dict)]
+        if isinstance(data, dict) and isinstance(data.get("webhooks"), list):
+            return [entry for entry in data["webhooks"] if isinstance(entry, dict)]
+        return []
+
+    async def register_webhook(
+        self, url: str, name: str = "HomeSlate"
+    ) -> tuple[bool, dict[str, Any] | None]:
+        """Register webhook idempotently. Returns (already_exists, webhook)."""
+        if not self.configured:
+            raise RuntimeError("未配置 SONGLOFT_TOKEN")
+        existing = await self.list_webhooks()
+        target = url.strip().rstrip("/")
+        for entry in existing:
+            entry_url = str(entry.get("url") or "").strip().rstrip("/")
+            if entry_url == target:
+                return True, entry
+        async with httpx.AsyncClient(timeout=8.0) as client:
+            response = await client.post(
+                self._url(self.settings.songloft_webhook_path),
+                headers=self._headers(),
+                json={"url": url.strip(), "name": name.strip() or "HomeSlate"},
+            )
+            response.raise_for_status()
+            payload = response.json()
+        if isinstance(payload, dict) and payload.get("success") is False:
+            raise RuntimeError(payload.get("error") or "Songloft Webhook 注册失败")
+        data = payload.get("data") if isinstance(payload, dict) else payload
+        return False, data if isinstance(data, dict) else {"url": url.strip(), "name": name.strip()}
+

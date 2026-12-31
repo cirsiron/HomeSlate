@@ -62,23 +62,30 @@ const ART_SCENES: Array<{
 ];
 
 // ============================================================================
-// 子组件：0.5 秒长按环形进度勾选按钮（Pointer Events 兼容触控与鼠标）
+// 子组件：整行 0.5 秒长按完成（含圆环进度 + 行背景进度扫过，兼容触控滚动与鼠标）
 // ============================================================================
 
-function LongPressCheck({
+const SCROLL_CANCEL_PX = 10;
+
+function LongPressRow({
+  className,
   label,
   disabled,
   onComplete,
+  children,
 }: {
+  className: string;
   label: string;
   disabled?: boolean;
   onComplete: () => void;
+  children: React.ReactNode;
 }) {
   const [progress, setProgress] = useState(0);
   const [pressing, setPressing] = useState(false);
   const [completed, setCompleted] = useState(false);
   const rafRef = useRef<number | null>(null);
   const startRef = useRef<number | null>(null);
+  const originRef = useRef<{ x: number; y: number } | null>(null);
   const resetTimerRef = useRef<number | null>(null);
 
   const cancel = useCallback(() => {
@@ -87,6 +94,7 @@ function LongPressCheck({
       rafRef.current = null;
     }
     startRef.current = null;
+    originRef.current = null;
     setPressing(false);
     setProgress(0);
   }, []);
@@ -101,32 +109,26 @@ function LongPressCheck({
     [],
   );
 
-  const start = (event: ReactPointerEvent<HTMLButtonElement>) => {
+  const start = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (disabled || (event.pointerType === "mouse" && event.button !== 0)) return;
-    event.preventDefault();
-    if (event.currentTarget.setPointerCapture) {
-      try {
-        event.currentTarget.setPointerCapture(event.pointerId);
-      } catch {
-        // 忽略不支持指针捕获的环境
-      }
-    }
     cancel();
     setCompleted(false);
     if (resetTimerRef.current !== null) {
       window.clearTimeout(resetTimerRef.current);
       resetTimerRef.current = null;
     }
+    originRef.current = { x: event.clientX, y: event.clientY };
     setPressing(true);
     startRef.current = performance.now();
 
     const tick = (now: number) => {
       if (startRef.current === null) return;
-      const ratio = Math.min((now - startRef.current) / LONG_PRESS_MS, 1);
+      const ratio = Math.max(0, Math.min((now - startRef.current) / LONG_PRESS_MS, 1));
       setProgress(ratio);
       if (ratio >= 1) {
         rafRef.current = null;
         startRef.current = null;
+        originRef.current = null;
         setPressing(false);
         setProgress(0);
         setCompleted(true);
@@ -142,38 +144,67 @@ function LongPressCheck({
     rafRef.current = requestAnimationFrame(tick);
   };
 
+  const handleMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!originRef.current) return;
+    const dx = Math.abs(event.clientX - originRef.current.x);
+    const dy = Math.abs(event.clientY - originRef.current.y);
+    if (dx > SCROLL_CANCEL_PX || dy > SCROLL_CANCEL_PX) {
+      cancel();
+    }
+  };
+
   return (
-    <button
-      type="button"
-      className={`long-press ${pressing ? "is-pressing" : ""} ${
+    <div
+      role="button"
+      tabIndex={disabled ? -1 : 0}
+      aria-disabled={disabled || undefined}
+      aria-label={label}
+      title="长按 0.5 秒完成"
+      className={`${className} long-press-row ${pressing ? "is-pressing" : ""} ${
         completed ? "is-complete" : ""
-      }`}
-      disabled={disabled}
+      } ${disabled ? "is-disabled" : ""}`}
       onPointerDown={start}
+      onPointerMove={handleMove}
       onPointerUp={cancel}
       onPointerLeave={cancel}
       onPointerCancel={cancel}
       onContextMenu={(event) => event.preventDefault()}
-      aria-label={label}
-      title="长按 0.5 秒完成"
     >
-      <svg viewBox="0 0 32 32" aria-hidden="true">
-        <circle cx="16" cy="16" r={PRESS_RADIUS} className="long-press-track" />
-        {pressing && progress > 0 && (
-          <circle
-            cx="16"
-            cy="16"
-            r={PRESS_RADIUS}
-            className="long-press-progress"
-            strokeDasharray={PRESS_CIRCUMFERENCE}
-            strokeDashoffset={PRESS_CIRCUMFERENCE * (1 - progress)}
-          />
-        )}
-      </svg>
-      <span className="long-press-icon">
-        <CheckIcon size={14} strokeWidth={3} />
+      {/* 行背景柔和进度条 */}
+      {(pressing || completed) && (
+        <span
+          className="long-press-row-fill"
+          aria-hidden="true"
+          style={{
+            transform: `scaleX(${completed ? 1 : progress})`,
+          }}
+        />
+      )}
+      <span
+        className={`long-press ${pressing ? "is-pressing" : ""} ${
+          completed ? "is-complete" : ""
+        }`}
+        aria-hidden="true"
+      >
+        <svg viewBox="0 0 32 32">
+          <circle cx="16" cy="16" r={PRESS_RADIUS} className="long-press-track" />
+          {pressing && progress > 0 && (
+            <circle
+              cx="16"
+              cy="16"
+              r={PRESS_RADIUS}
+              className="long-press-progress"
+              strokeDasharray={PRESS_CIRCUMFERENCE}
+              strokeDashoffset={PRESS_CIRCUMFERENCE * (1 - progress)}
+            />
+          )}
+        </svg>
+        <span className="long-press-icon">
+          <CheckIcon size={14} strokeWidth={3} />
+        </span>
       </span>
-    </button>
+      {children}
+    </div>
   );
 }
 
@@ -1125,18 +1156,16 @@ export function Board({
                   </div>
                 ) : (
                   todayEvents.map((item) => (
-                    <div
+                    <LongPressRow
+                      key={item.id}
                       className={`today-row ${
                         selectedDay === todayKey ? "is-day-highlighted" : ""
                       }`}
-                      key={item.id}
+                      label={`长按 0.5 秒完成：${item.title}`}
+                      disabled={completingId === item.id}
+                      onComplete={() => void handleComplete(item, "已完成")}
                     >
                       <div className="today-row-main">
-                        <LongPressCheck
-                          label={`长按 0.5 秒完成：${item.title}`}
-                          disabled={completingId === item.id}
-                          onComplete={() => void handleComplete(item, "已完成")}
-                        />
                         <span className="today-row-time">
                           {formatTime(item.due_at) || "全天"}
                         </span>
@@ -1147,7 +1176,7 @@ export function Board({
                           {recurrenceLabel(item)}
                         </span>
                       )}
-                    </div>
+                    </LongPressRow>
                   ))
                 )}
               </div>
@@ -1254,12 +1283,13 @@ export function Board({
               ) : (
                 <div className="checklist-grid">
                   {board.lists.map((item) => (
-                    <div className="checklist-tile" key={item.id}>
-                      <LongPressCheck
-                        label={`长按 0.5 秒完成：${item.title}`}
-                        disabled={completingId === item.id}
-                        onComplete={() => void handleComplete(item, "已划掉")}
-                      />
+                    <LongPressRow
+                      key={item.id}
+                      className="checklist-tile"
+                      label={`长按 0.5 秒完成：${item.title}`}
+                      disabled={completingId === item.id}
+                      onComplete={() => void handleComplete(item, "已划掉")}
+                    >
                       <div className="checklist-copy">
                         <span className="checklist-title">{item.title}</span>
                         {item.is_recurring && (
@@ -1268,7 +1298,7 @@ export function Board({
                           </span>
                         )}
                       </div>
-                    </div>
+                    </LongPressRow>
                   ))}
                 </div>
               )}

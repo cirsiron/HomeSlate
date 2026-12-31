@@ -38,6 +38,7 @@ class Settings(BaseSettings):
     songloft_token: str | None = None
     songloft_tts_path: str = "/api/v1/jsplugin/miot/mina/tts"
     songloft_health_path: str = "/api/v1/jsplugin/miot/mina/devices"
+    songloft_webhook_path: str = "/api/v1/jsplugin/miot/conversation/webhooks"
     songloft_account_id: str | None = None
     songloft_device_id: str | None = None
 

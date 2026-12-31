@@ -118,6 +118,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return FileResponse(
             dist_path / "manifest.webmanifest",
             media_type="application/manifest+json",
+            headers={"Cache-Control": "no-cache"},
         )
 
     @app.get("/{full_path:path}", include_in_schema=False)
@@ -126,7 +127,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return JSONResponse(status_code=404, content={"detail": "Not Found"})
         index_path = dist_path / "index.html"
         if index_path.exists():
-            return HTMLResponse(index_path.read_text(encoding="utf-8"))
+            return HTMLResponse(
+                index_path.read_text(encoding="utf-8"),
+                headers={
+                    "Cache-Control": "no-cache, no-store, must-revalidate",
+                    "Pragma": "no-cache",
+                    "Expires": "0",
+                },
+            )
         return HTMLResponse(_fallback_html())
 
     return app
