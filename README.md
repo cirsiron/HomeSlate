@@ -141,12 +141,12 @@ curl http://127.0.0.1:8000/api/health
 
 浏览器打开：
 
-- 平板看板：`http://<Mac局域网IP>:8000/`
-- 管理后台：`http://<Mac局域网IP>:8000/admin`
-- API 文档：`http://127.0.0.1:8000/docs`
-- 健康检查：`http://127.0.0.1:8000/api/health`
+- 平板看板：`http://<服务器局域网IP>:8000/`
+- 管理后台：`http://<服务器局域网IP>:8000/admin`
+- API 文档：`http://<服务器局域网IP>:8000/docs`
+- 健康检查：`http://<服务器局域网IP>:8000/api/health`
 
-需要关闭终端后继续运行，使用下面的 [launchd](#launchd) 方式。
+需要关闭终端后继续常驻运行，使用下面的 [7×24 常驻部署](#724-常驻部署nas--linux--mac)（Docker / NAS / Linux / Mac）。
 
 前端已内置 PWA：Chrome、Edge 和 Android 浏览器可在菜单中选择“安装应用”；iOS Safari 通过“添加到主屏幕”安装。Service Worker 会缓存应用外壳、静态资源和离线页，`/api/*` 与 SSE 不缓存，网络恢复后看板自动全量同步；发现新版本时会显示“立即更新”提示。
 
@@ -308,50 +308,11 @@ FEISHU_DOMAIN=https://open.feishu.cn
 5. 事项需要长按 0.5 秒销项，完成后底部出现 5 秒撤销条。
 6. 看板每 30 秒收到服务端心跳，超过 60 秒无心跳会主动重建 `EventSource`；亮屏、恢复网络时自动全量拉取。
 
-## Mac 7×24 运行
+## 7×24 常驻部署（NAS / Linux / Mac）
 
-### 防休眠
+只要能跑 Docker 或 Python 3.12 的常开设备都能托管 HomeSlate，常见组合包括：**群晖 / 飞牛 / 威联通 / Unraid 等 NAS、树莓派 / 软路由、小主机、常开 Mac**。
 
-```bash
-sudo pmset -a sleep 0 disksleep 0 displaysleep 10 womp 1
-```
-
-### 固定内网 IP
-
-在路由器 DHCP 中把 Mac 的 MAC 地址绑定到固定 IP。
-
-### 防火墙与代理
-
-- macOS 防火墙放行 `8000` 端口或对应 Python/uvicorn 进程
-- 路由器/本机防火墙只允许家庭局域网访问
-- 如果 Mac 开启代理或 TUN，确保 `127.0.0.1`、`localhost`、`192.168.0.0/16` 等局域网段直连
-
-### launchd
-
-复制 `deploy/com.homeslate.app.plist.example` 到 `~/Library/LaunchAgents/com.homeslate.app.plist`，把 `YOUR_USER` 替换为本机用户名，并创建日志目录：
-
-```bash
-mkdir -p logs
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.homeslate.app.plist
-```
-
-常用管理命令：
-
-```bash
-# 重启
-launchctl kickstart -k gui/$(id -u)/com.homeslate.app
-
-# 停止并卸载
-launchctl bootout gui/$(id -u)/com.homeslate.app
-
-# 查看运行状态与日志
-launchctl print gui/$(id -u)/com.homeslate.app
-tail -f logs/homeslate.err.log
-```
-
-实际 plist 含本机路径，已在 `.gitignore` 中排除；不要提交。
-
-### Docker
+### Docker（推荐：NAS / Linux / Mac 通用）
 
 仅启动 HomeSlate（不需要小爱语音，或宿主机已有现成 Songloft）：
 
@@ -377,9 +338,52 @@ docker compose up -d --build
 
 容器通过 `./data:/data` 持久化数据库、上传图片、家庭相册、天气缓存和备份；`songloft` 服务通过 `./songloft/data:/app/data` 和 `./songloft/music:/app/music` 持久化配置与音乐库。`.env`、`data/`、`songloft/` 均已加入 `.gitignore` 与 `.dockerignore`，不会进入版本库或镜像。
 
+> **NAS 图形界面提示**：群晖 Container Manager / 飞牛 Docker / 威联通 Container Station 等面板均可直接导入本项目 `docker-compose.yml`（需提前创建 `.env` 并挂载 `./data:/data`）。
+
+### 固定内网 IP
+
+在路由器 DHCP 中把部署设备（NAS / 小主机 / Mac）的 MAC 地址绑定到固定 IP，避免平板端地址失效。
+
+### 防火墙与代理
+
+- 仅向家庭局域网放行 `8000` 端口（以及可选的 Songloft `58091` 端口）
+- 如果宿主机开启代理或 TUN，确保 `127.0.0.1`、`localhost`、`192.168.0.0/16` 等局域网段直连
+
+### macOS 专用：防休眠与 launchd
+
+如果不使用 Docker、直接用 Mac 本机跑服务：
+
+```bash
+# 防休眠
+sudo pmset -a sleep 0 disksleep 0 displaysleep 10 womp 1
+```
+
+复制 `deploy/com.homeslate.app.plist.example` 到 `~/Library/LaunchAgents/com.homeslate.app.plist`，把 `YOUR_USER` 替换为本机用户名，并创建日志目录：
+
+```bash
+mkdir -p logs
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.homeslate.app.plist
+```
+
+常用管理命令：
+
+```bash
+# 重启
+launchctl kickstart -k gui/$(id -u)/com.homeslate.app
+
+# 停止并卸载
+launchctl bootout gui/$(id -u)/com.homeslate.app
+
+# 查看运行状态与日志
+launchctl print gui/$(id -u)/com.homeslate.app
+tail -f logs/homeslate.err.log
+```
+
+实际 plist 含本机路径，已在 `.gitignore` 中排除；不要提交。
+
 ### 远程访问
 
-外部访问 `/admin` 或 H5 智能录入时，建议通过 Tailscale 等私有组网访问 Mac 的局域网地址；不要把 `8000` 端口直接暴露到公网。
+外部访问 `/admin` 或 H5 智能录入时，建议通过 Tailscale 等私有组网访问服务器的局域网地址；不要把 `8000` 端口直接暴露到公网。
 
 ### 平板电池
 
