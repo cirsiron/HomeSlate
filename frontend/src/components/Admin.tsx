@@ -1,0 +1,1652 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { FormEvent } from "react";
+import { api } from "../api";
+import { useLiveSync } from "../hooks/useLiveSync";
+import { AlbumImportButton } from "./AlbumImportButton";
+import type { Theme } from "../theme";
+import type {
+  AlbumSettings,
+  BoardItem,
+  CountdownMode,
+  HealthResponse,
+  IngestResponse,
+  ItemPayload,
+  ItemStatus,
+  ItemType,
+  RecurrenceType,
+  WeatherSnapshot,
+} from "../types";
+import {
+  formatDate,
+  formatTime,
+  isoToLocalInput,
+  pad2,
+  recurrenceLabel,
+  typeLabel,
+} from "../utils";
+import {
+  ArrowLeftIcon,
+  CheckCircleIcon,
+  CheckIcon,
+  ClockIcon,
+  CopyIcon,
+  CpuIcon,
+  DatabaseIcon,
+  EditIcon,
+  ImageIcon,
+  MessageSquareIcon,
+  MoonIcon,
+  PaperclipIcon,
+  PlusIcon,
+  RadioIcon,
+  RefreshIcon,
+  RepeatIcon,
+  RotateCcwIcon,
+  SearchIcon,
+  ServerIcon,
+  SparkIcon,
+  SunIcon,
+  TrashIcon,
+  UploadIcon,
+  VolumeIcon,
+  XIcon,
+} from "./Icons";
+
+type AdminTab = "console" | "album" | "system";
+type FilterKey =
+  | "all"
+  | "highlight"
+  | "event"
+  | "list"
+  | "countdown"
+  | "done"
+  | "archived";
+
+interface ToastState {
+  id: number;
+  message: string;
+  sub?: string;
+  onUndo?: () => void;
+}
+
+interface FormState {
+  type: ItemType;
+  title: string;
+  due_at: string; // datetime-local / date / lunar MM-DD
+  remind_time: string; // HH:MM
+  recurrence_type: RecurrenceType;
+  weekdays: string[]; // "1".."7"
+  month_day: string; // "1".."31"
+  year_md: string; // "MM-DD"
+  interval_days: string; // "3"
+  is_lunar: boolean;
+  countdown_mode: CountdownMode;
+  remind_before_days: number;
+  status: ItemStatus;
+}
+
+const AI_QUICK_EXAMPLES = [
+  "周五下午3点打疫苗",
+  "每周一三五20点浇花",
+  "农历八月十五妈妈生日",
+  "买牛奶和纸尿裤",
+];
+
+const WEEKDAY_ITEMS: Array<{ value: string; label: string }> = [
+  { value: "1", label: "一" },
+  { value: "2", label: "二" },
+  { value: "3", label: "三" },
+  { value: "4", label: "四" },
+  { value: "5", label: "五" },
+  { value: "6", label: "六" },
+  { value: "7", label: "日" },
+];
+
+const TYPE_OPTIONS: Array<{ value: ItemType; label: string }> = [
+  { value: "highlight", label: "强提醒" },
+  { value: "event", label: "日程" },
+  { value: "list", label: "清单" },
+  { value: "countdown", label: "纪念日" },
+];
+
+const RECURRENCE_OPTIONS: Array<{ value: RecurrenceType; label: string }> = [
+  { value: "none", label: "不重复" },
+  { value: "daily", label: "每天" },
+  { value: "weekly", label: "每周" },
+  { value: "monthly", label: "每月" },
+  { value: "interval_days", label: "间隔天" },
+];
+
+function blankForm(): FormState {
+  return {
+    type: "event",
+    title: "",
+    due_at: "",
+    remind_time: "",
+    recurrence_type: "none",
+    weekdays: ["1", "3", "5"],
+    month_day: "1",
+    year_md: "",
+    interval_days: "3",
+    is_lunar: false,
+    countdown_mode: "down",
+    remind_before_days: 3,
+    status: "active",
+  };
+}
+
+function itemToForm(item: BoardItem): FormState {
+  const localDue = isoToLocalInput(item.due_at);
+  const dueValue =
+    item.type === "countdown" && localDue.length >= 10
+      ? localDue.slice(0, 10)
+      : localDue;
+  const localRemind = isoToLocalInput(item.remind_at);
+  const remindTime = localRemind.length >= 16 ? localRemind.slice(11, 16) : "";
+  const weekdays =
+    item.recurrence_type === "weekly" && item.recurrence_val
+      ? item.recurrence_val.split(",").filter(Boolean)
+      : ["1", "3", "5"];
+
+  return {
+    type: item.type,
+    title: item.title,
+    due_at: dueValue,
+    remind_time: remindTime,
+    recurrence_type: item.recurrence_type,
+    weekdays,
+    month_day:
+      item.recurrence_type === "monthly" && item.recurrence_val
+        ? item.recurrence_val
+        : "1",
+    year_md:
+      item.recurrence_type === "yearly" && item.recurrence_val
+        ? item.recurrence_val
+        : dueValue.length >= 10
+          ? dueValue.slice(5, 10)
+          : "",
+    interval_days:
+      item.recurrence_type === "interval_days" && item.recurrence_val
+        ? item.recurrence_val
+        : "3",
+    is_lunar: item.is_lunar,
+    countdown_mode: item.countdown_mode,
+    remind_before_days: item.remind_before_days,
+    status: item.status,
+  };
+}
+
+function buildPayload(form: FormState): {
+  payload?: ItemPayload;
+  error?: string;
+} {
+  const title = form.title.trim();
+  if (!title) return { error: "请先填写事项标题" };
+
+  if (form.type === "list") {
+    return {
+      payload: {
+        type: "list",
+        title,
+        due_at: null,
+        remind_at: null,
+        recurrence_type: "none",
+        recurrence_val: null,
+        is_lunar: false,
+        countdown_mode: "down",
+        remind_before_days: 0,
+      },
+    };
+  }
+
+  let dueAt: string | null = null;
+  let yearlyFromInput = "";
+  const rawDue = form.due_at.trim();
+
+  if (rawDue) {
+    if (/^\d{1,2}[-/.]\d{1,2}$/.test(rawDue)) {
+      const [m, d] = rawDue.split(/[-/.]/).map((n) => pad2(Number(n)));
+      yearlyFromInput = `${m}-${d}`;
+      dueAt = null;
+    } else if (/^\d{4}-\d{2}-\d{2}$/.test(rawDue)) {
+      dueAt = `${rawDue}T00:00:00`;
+      yearlyFromInput = rawDue.slice(5, 10);
+    } else {
+      dueAt = rawDue;
+      if (rawDue.length >= 10) yearlyFromInput = rawDue.slice(5, 10);
+    }
+  }
+
+  let remindAt: string | null = null;
+  if (form.remind_time.trim()) {
+    const baseDate =
+      rawDue && /^\d{4}-\d{2}-\d{2}/.test(rawDue)
+        ? rawDue.slice(0, 10)
+        : (() => {
+            const now = new Date();
+            return `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
+          })();
+    remindAt = `${baseDate}T${form.remind_time.trim()}`;
+  }
+
+  let recurrenceType: RecurrenceType = form.recurrence_type;
+  let recurrenceVal: string | null = null;
+
+  if (form.type === "countdown") {
+    if (form.is_lunar && recurrenceType === "none") {
+      recurrenceType = "yearly";
+    }
+    if (recurrenceType === "yearly") {
+      recurrenceVal = (form.year_md.trim() || yearlyFromInput) || null;
+      if (!recurrenceVal && !dueAt) {
+        return { error: "请填写纪念日日期（公历日期或农历 MM-DD）" };
+      }
+    }
+  } else {
+    if (recurrenceType === "weekly") {
+      if (form.weekdays.length === 0) {
+        return { error: "请至少选择一天作为每周重复日" };
+      }
+      recurrenceVal = [...form.weekdays].sort().join(",");
+    } else if (recurrenceType === "monthly") {
+      recurrenceVal = form.month_day.trim() || "1";
+    } else if (recurrenceType === "yearly") {
+      recurrenceVal = (form.year_md.trim() || yearlyFromInput) || null;
+      if (!recurrenceVal) return { error: "请填写每年重复日期（MM-DD）" };
+    } else if (recurrenceType === "interval_days") {
+      const days = Number(form.interval_days);
+      if (!days || days < 1) return { error: "间隔天数必须大于 0" };
+      recurrenceVal = String(Math.floor(days));
+    }
+  }
+
+  return {
+    payload: {
+      type: form.type,
+      title,
+      due_at: dueAt,
+      remind_at: remindAt,
+      recurrence_type: recurrenceType,
+      recurrence_val: recurrenceVal,
+      is_lunar: form.type === "countdown" ? form.is_lunar : false,
+      countdown_mode: form.type === "countdown" ? form.countdown_mode : "down",
+      remind_before_days:
+        form.type === "countdown" ? Number(form.remind_before_days) || 0 : 0,
+    },
+  };
+}
+
+function ItemDynamicFields({
+  value,
+  onChange,
+  compact = false,
+}: {
+  value: FormState;
+  onChange: (next: FormState) => void;
+  compact?: boolean;
+}) {
+  const patch = (partial: Partial<FormState>) => onChange({ ...value, ...partial });
+
+  const toggleWeekday = (day: string) => {
+    const exists = value.weekdays.includes(day);
+    const next = exists
+      ? value.weekdays.filter((item) => item !== day)
+      : [...value.weekdays, day];
+    patch({ weekdays: next });
+  };
+
+  return (
+    <div className="adm-form-stack">
+      {/* 类型 4 分段胶囊 */}
+      <div className="adm-seg-4" role="group" aria-label="事项类型">
+        {TYPE_OPTIONS.map((option) => (
+          <button
+            type="button"
+            key={option.value}
+            className={value.type === option.value ? "is-active" : ""}
+            onClick={() => {
+              const next: Partial<FormState> = { type: option.value };
+              if (option.value === "countdown") {
+                next.recurrence_type = value.is_lunar ? "yearly" : "none";
+                if (value.remind_before_days === 0) next.remind_before_days = 3;
+              }
+              if (option.value === "list") {
+                next.recurrence_type = "none";
+              }
+              patch(next);
+            }}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
+
+      {/* 标题输入 */}
+      <input
+        type="text"
+        className="adm-input"
+        value={value.title}
+        onChange={(event) => patch({ title: event.target.value })}
+        placeholder={
+          value.type === "list"
+            ? "例如：买全脂牛奶、补货纸尿裤"
+            : value.type === "countdown"
+              ? "例如：妈妈生日、结婚纪念日"
+              : "例如：周六上午带娃体检"
+        }
+        autoFocus={!compact}
+        required
+      />
+
+      {/* 动态字段 1：日程 / 强提醒 */}
+      {(value.type === "event" || value.type === "highlight") && (
+        <>
+          <div className="adm-grid-2">
+            <label className="adm-field">
+              <span>日期时间</span>
+              <input
+                type="datetime-local"
+                className="adm-input adm-input-sm adm-tabular"
+                value={value.due_at}
+                onChange={(event) => patch({ due_at: event.target.value })}
+              />
+            </label>
+            <label className="adm-field">
+              <span>小爱播报时间（可选）</span>
+              <input
+                type="time"
+                className="adm-input adm-input-sm adm-tabular"
+                value={value.remind_time}
+                onChange={(event) => patch({ remind_time: event.target.value })}
+              />
+            </label>
+          </div>
+
+          <div className="adm-field">
+            <span>重复规则</span>
+            <div className="adm-chip-row">
+              {RECURRENCE_OPTIONS.map((opt) => (
+                <button
+                  type="button"
+                  key={opt.value}
+                  className={`adm-rec-chip ${
+                    value.recurrence_type === opt.value ? "is-active" : ""
+                  }`}
+                  onClick={() => patch({ recurrence_type: opt.value })}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            {value.recurrence_type === "weekly" && (
+              <div className="adm-weekday-row">
+                {WEEKDAY_ITEMS.map((day) => (
+                  <button
+                    type="button"
+                    key={day.value}
+                    className={`adm-weekday-btn ${
+                      value.weekdays.includes(day.value) ? "is-active" : ""
+                    }`}
+                    onClick={() => toggleWeekday(day.value)}
+                  >
+                    {day.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {value.recurrence_type === "monthly" && (
+              <div className="adm-inline-rule">
+                <span>每月第</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={31}
+                  value={value.month_day}
+                  onChange={(event) => patch({ month_day: event.target.value })}
+                  className="adm-input adm-input-num adm-tabular"
+                />
+                <span>日自动重复</span>
+              </div>
+            )}
+
+            {value.recurrence_type === "interval_days" && (
+              <div className="adm-inline-rule">
+                <span>每隔</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={365}
+                  value={value.interval_days}
+                  onChange={(event) => patch({ interval_days: event.target.value })}
+                  className="adm-input adm-input-num adm-tabular"
+                />
+                <span>天自动重置</span>
+              </div>
+            )}
+          </div>
+        </>
+      )}
+
+      {/* 动态字段 2：纪念日 */}
+      {value.type === "countdown" && (
+        <div className="adm-form-stack">
+          <div className="adm-toggle-pair">
+            <div className="adm-seg-2">
+              {[
+                { val: false, label: "公历" },
+                { val: true, label: "农历" },
+              ].map((opt) => (
+                <button
+                  type="button"
+                  key={String(opt.val)}
+                  className={value.is_lunar === opt.val ? "is-active" : ""}
+                  onClick={() =>
+                    patch({
+                      is_lunar: opt.val,
+                      recurrence_type: opt.val ? "yearly" : value.recurrence_type,
+                    })
+                  }
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="adm-seg-2">
+              {[
+                { val: "down" as CountdownMode, label: "倒数日" },
+                { val: "up" as CountdownMode, label: "正数日" },
+              ].map((opt) => (
+                <button
+                  type="button"
+                  key={opt.val}
+                  className={value.countdown_mode === opt.val ? "is-active" : ""}
+                  onClick={() => patch({ countdown_mode: opt.val })}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="adm-grid-2">
+            <label className="adm-field">
+              <span>{value.is_lunar ? "农历日期（MM-DD）" : "公历日期"}</span>
+              <input
+                type={value.is_lunar ? "text" : "date"}
+                className="adm-input adm-input-sm adm-tabular"
+                value={value.is_lunar ? value.year_md || value.due_at : value.due_at}
+                onChange={(event) =>
+                  value.is_lunar
+                    ? patch({
+                        year_md: event.target.value,
+                        due_at: /^\d{4}-\d{2}-\d{2}/.test(event.target.value)
+                          ? event.target.value
+                          : "",
+                      })
+                    : patch({ due_at: event.target.value })
+                }
+                placeholder={value.is_lunar ? "例如 08-15 或 11-26" : undefined}
+              />
+            </label>
+            <label className="adm-field">
+              <span>提前预警天数</span>
+              <div className="adm-input-unit-wrap">
+                <input
+                  type="number"
+                  min={0}
+                  max={365}
+                  className="adm-input adm-input-sm adm-tabular"
+                  value={value.remind_before_days}
+                  onChange={(event) =>
+                    patch({ remind_before_days: Number(event.target.value) })
+                  }
+                />
+                <span>天</span>
+              </div>
+            </label>
+          </div>
+
+          {!value.is_lunar && (
+            <label className="adm-inline-rule adm-check-row">
+              <input
+                type="checkbox"
+                checked={value.recurrence_type === "yearly"}
+                onChange={(event) =>
+                  patch({
+                    recurrence_type: event.target.checked ? "yearly" : "none",
+                    year_md:
+                      event.target.checked && value.due_at.length >= 10
+                        ? value.due_at.slice(5, 10)
+                        : value.year_md,
+                  })
+                }
+              />
+              <span>每年自动循环</span>
+            </label>
+          )}
+        </div>
+      )}
+
+      {/* 动态字段 3：清单 */}
+      {value.type === "list" && (
+        <p className="adm-hint-line">
+          常驻清单项会固定展示在客厅看板右下角，长按 0.5 秒划掉；清空后自动切换居家瞬间画廊。
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function Admin({
+  theme,
+  onToggleTheme,
+}: {
+  theme: Theme;
+  onToggleTheme: () => void;
+}) {
+  const [activeTab, setActiveTab] = useState<AdminTab>("console");
+  const [isRefreshing, setIsRefreshing] = useState(false);
+
+  const [items, setItems] = useState<BoardItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [filterKey, setFilterKey] = useState<FilterKey>("all");
+
+  const [health, setHealth] = useState<HealthResponse | null>(null);
+  const [weather, setWeather] = useState<WeatherSnapshot | null>(null);
+  const [album, setAlbum] = useState<AlbumSettings | null>(null);
+  const [albumInterval, setAlbumInterval] = useState(10);
+  const [albumBusy, setAlbumBusy] = useState(false);
+
+  // 智能录入
+  const [ingestText, setIngestText] = useState("");
+  const [ingestFile, setIngestFile] = useState<File | null>(null);
+  const [ingestPreviewUrl, setIngestPreviewUrl] = useState<string | null>(null);
+  const [ingesting, setIngesting] = useState(false);
+  const [ingestResult, setIngestResult] = useState<IngestResponse | null>(null);
+  const aiFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // 手动新建
+  const [addForm, setAddForm] = useState<FormState>(blankForm);
+  const [adding, setAdding] = useState(false);
+
+  // 编辑弹窗
+  const [editing, setEditing] = useState<BoardItem | null>(null);
+  const [editForm, setEditForm] = useState<FormState>(blankForm);
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  // 错误与 Toast
+  const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastState | null>(null);
+  const toastTimerRef = useRef<number | undefined>(undefined);
+
+  const notify = useCallback(
+    (message: string, sub?: string, onUndo?: () => void) => {
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+      setToast({ id: Date.now(), message, sub, onUndo });
+      toastTimerRef.current = window.setTimeout(() => setToast(null), 4500);
+    },
+    [],
+  );
+
+  useEffect(
+    () => () => {
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (!ingestFile) {
+      setIngestPreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(ingestFile);
+    setIngestPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [ingestFile]);
+
+  const loadItems = useCallback(async () => {
+    try {
+      const next = await api.getItems({
+        include_done: true,
+        include_archived: true,
+      });
+      setItems(next);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "读取事项失败");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const loadHealth = useCallback(async () => {
+    try {
+      setHealth(await api.health());
+    } catch {
+      setHealth(null);
+    }
+  }, []);
+
+  const loadWeather = useCallback(async () => {
+    try {
+      setWeather(await api.getWeather());
+    } catch {
+      setWeather(null);
+    }
+  }, []);
+
+  const loadAlbum = useCallback(async () => {
+    try {
+      const next = await api.getAlbumSettings();
+      setAlbum(next);
+      setAlbumInterval(next.interval_seconds);
+    } catch {
+      setAlbum(null);
+    }
+  }, []);
+
+  const refreshAll = useCallback(() => {
+    void loadItems();
+    void loadHealth();
+    void loadWeather();
+    void loadAlbum();
+  }, [loadAlbum, loadHealth, loadItems, loadWeather]);
+
+  useLiveSync(refreshAll);
+
+  useEffect(() => {
+    refreshAll();
+  }, [refreshAll]);
+
+  const handleManualRefresh = () => {
+    setIsRefreshing(true);
+    Promise.all([loadItems(), loadHealth(), loadWeather(), loadAlbum()]).finally(
+      () => {
+        window.setTimeout(() => setIsRefreshing(false), 320);
+        notify("已同步最新状态");
+      },
+    );
+  };
+
+  // 计数与过滤
+  const counts = useMemo(() => {
+    const active = items.filter((i) => i.status === "active");
+    return {
+      all: active.length,
+      highlight: active.filter((i) => i.type === "highlight").length,
+      event: active.filter((i) => i.type === "event").length,
+      list: active.filter((i) => i.type === "list").length,
+      countdown: active.filter((i) => i.type === "countdown").length,
+      done: items.filter((i) => i.status === "done").length,
+      archived: items.filter((i) => i.status === "archived").length,
+    };
+  }, [items]);
+
+  const filteredItems = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    return items.filter((item) => {
+      const matchTab =
+        filterKey === "done"
+          ? item.status === "done"
+          : filterKey === "archived"
+            ? item.status === "archived"
+            : filterKey === "all"
+              ? item.status === "active"
+              : item.status === "active" && item.type === filterKey;
+      const matchSearch = !query || item.title.toLowerCase().includes(query);
+      return matchTab && matchSearch;
+    });
+  }, [items, filterKey, searchQuery]);
+
+  // AI 智能录入
+  const handleIngest = async (event?: FormEvent) => {
+    event?.preventDefault();
+    if (!ingestText.trim() && !ingestFile) {
+      notify("请输入一句话或上传一张通知截图");
+      return;
+    }
+    setIngesting(true);
+    setError(null);
+    setIngestResult(null);
+    try {
+      const result = await api.ingest(ingestText, ingestFile);
+      setIngestResult(result);
+      if (result.item) {
+        setIngestText("");
+        setIngestFile(null);
+        notify(
+          `已解析并上屏：${result.item.title}`,
+          `归类为「${typeLabel(result.item.type)}」${
+            result.item.is_recurring ? ` · ${recurrenceLabel(result.item)}` : ""
+          }${result.item.is_lunar ? " · 农历" : ""}`,
+        );
+        await loadItems();
+        await loadHealth();
+      } else {
+        notify(result.message);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "智能录入失败");
+    } finally {
+      setIngesting(false);
+    }
+  };
+
+  // 手动新建
+  const handleAdd = async (event: FormEvent) => {
+    event.preventDefault();
+    const { payload, error: validationError } = buildPayload(addForm);
+    if (!payload) {
+      notify(validationError || "请检查表单内容");
+      return;
+    }
+    setAdding(true);
+    setError(null);
+    try {
+      const created = await api.createItem(payload);
+      setAddForm(blankForm());
+      notify(`已添加到看板：${created.title}`, "已通过 SSE 实时同步至客厅看板");
+      await loadItems();
+      await loadHealth();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "添加失败");
+    } finally {
+      setAdding(false);
+    }
+  };
+
+  // 行内操作
+  const handleCompleteOrRestore = async (item: BoardItem) => {
+    try {
+      if (item.status === "active") {
+        const result = await api.completeItem(item.id);
+        notify(`已完成「${item.title}」`, undefined, () => {
+          setToast(null);
+          void api.undo(result.undo_token).then(() => loadItems());
+        });
+      } else {
+        await api.updateItem(item.id, { status: "active" });
+        notify(`已恢复「${item.title}」`);
+      }
+      await loadItems();
+      await loadHealth();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "操作失败");
+    }
+  };
+
+  const handleArchive = async (item: BoardItem) => {
+    try {
+      if (item.status === "archived") {
+        await api.deleteItem(item.id, true);
+        notify(`已永久删除「${item.title}」`);
+      } else {
+        await api.deleteItem(item.id, false);
+        notify(`已归档「${item.title}」`, "可在「已归档」分类中恢复");
+      }
+      await loadItems();
+      await loadHealth();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "删除失败");
+    }
+  };
+
+  const openEdit = (item: BoardItem) => {
+    setEditing(item);
+    setEditForm(itemToForm(item));
+  };
+
+  const handleSaveEdit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!editing) return;
+    const { payload, error: validationError } = buildPayload(editForm);
+    if (!payload) {
+      notify(validationError || "请检查表单内容");
+      return;
+    }
+    setSavingEdit(true);
+    setError(null);
+    try {
+      const updated = await api.updateItem(editing.id, {
+        ...payload,
+        status: editForm.status,
+      });
+      setEditing(null);
+      notify(`已更新「${updated.title}」`);
+      await loadItems();
+      await loadHealth();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "保存失败");
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const handleHardDelete = async () => {
+    if (!editing) return;
+    setSavingEdit(true);
+    try {
+      await api.deleteItem(editing.id, true);
+      setEditing(null);
+      notify("已永久删除");
+      await loadItems();
+      await loadHealth();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "删除失败");
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  // 相册操作
+  const saveAlbumInterval = async () => {
+    setAlbumBusy(true);
+    try {
+      const next = await api.updateAlbumInterval(albumInterval);
+      setAlbum(next);
+      setAlbumInterval(next.interval_seconds);
+      notify(`已保存相册轮换间隔：${next.interval_seconds} 秒`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "保存相册设置失败");
+    } finally {
+      setAlbumBusy(false);
+    }
+  };
+
+  const importAlbum = async (files: FileList | null) => {
+    if (!files?.length) return;
+    setAlbumBusy(true);
+    try {
+      const result = await api.importAlbumPhotos(files);
+      notify(
+        result.imported
+          ? `已导入 ${result.imported} 张家庭照片`
+          : `跳过 ${result.skipped} 张照片`,
+        "已保存至本地 data/album",
+      );
+      await loadAlbum();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "导入相册失败");
+    } finally {
+      setAlbumBusy(false);
+    }
+  };
+
+  const deleteAlbumPhoto = async (id: string, name: string) => {
+    setAlbumBusy(true);
+    try {
+      setAlbum(await api.deleteAlbumPhoto(id));
+      notify(`已删除照片「${name}」`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "删除照片失败");
+    } finally {
+      setAlbumBusy(false);
+    }
+  };
+
+  const icsUrl = `${window.location.origin}/api/calendar.ics`;
+  const copyIcsUrl = () => {
+    void navigator.clipboard?.writeText(icsUrl);
+    notify("已复制 .ics 日历订阅链接");
+  };
+
+  return (
+    <div className="adm-shell">
+      {/* 顶部导航栏：左返回+标题 / 中三标签分段器 / 右聚合状态胶囊+主题+刷新 */}
+      <header className="adm-header">
+        <div className="adm-header-inner">
+          <div className="adm-header-left">
+            <a className="adm-back-pill" href="/">
+              <ArrowLeftIcon size={14} />
+              <span>返回看板</span>
+            </a>
+            <h1>HomeSlate 控制台</h1>
+          </div>
+
+          <nav className="adm-tabs" role="tablist" aria-label="控制台视图">
+            {(
+              [
+                ["console", "事项控制台"],
+                ["album", "家庭相册"],
+                ["system", "系统与小爱"],
+              ] as Array<[AdminTab, string]>
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={activeTab === id}
+                className={activeTab === id ? "is-active" : ""}
+                onClick={() => setActiveTab(id)}
+              >
+                {label}
+              </button>
+            ))}
+          </nav>
+
+          <div className="adm-header-right">
+            {health && (
+              <button
+                type="button"
+                className="adm-status-pill"
+                title="点击查看系统与小爱详情"
+                onClick={() => setActiveTab("system")}
+              >
+                <span className="adm-status-item">
+                  <i className={health.scheduler_running ? "is-on" : ""} />
+                  调度器
+                </span>
+                <span className="adm-status-sep">·</span>
+                <span className="adm-status-item">
+                  <i className={health.llm_configured ? "is-on" : ""} />
+                  LLM
+                </span>
+                <span className="adm-status-sep">·</span>
+                <span className="adm-status-item">
+                  <i className={health.songloft_configured ? "is-on" : ""} />
+                  Songloft
+                </span>
+                <span className="adm-status-sep">·</span>
+                <span className="adm-status-item">
+                  <i className={health.feishu_running ? "is-on" : ""} />
+                  飞书
+                </span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              className="adm-circle-btn"
+              onClick={onToggleTheme}
+              aria-label="切换明暗主题"
+              title={theme === "night" ? "切换微暖杏浅色" : "切换夜间暗色"}
+            >
+              {theme === "night" ? <SunIcon size={16} /> : <MoonIcon size={16} />}
+            </button>
+
+            <button
+              type="button"
+              className="adm-circle-btn"
+              onClick={handleManualRefresh}
+              aria-label="刷新数据"
+              title="刷新数据"
+            >
+              <RefreshIcon
+                size={16}
+                className={isRefreshing ? "adm-spin" : ""}
+              />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {error && (
+        <div className="inline-error" role="alert">
+          <span>{error}</span>
+          <button type="button" onClick={() => setError(null)}>
+            关闭
+          </button>
+        </div>
+      )}
+
+      <main className="adm-main">
+        {/* ======================== TAB 1: 事项控制台 ======================== */}
+        {activeTab === "console" && (
+          <div className="adm-console-grid">
+            {/* 左栏 (5/12)：AI 智能录入 Hero 卡 + 手动新建卡 */}
+            <div className="adm-console-left">
+              <section className="adm-hero-card">
+                <div className="adm-card-head">
+                  <div className="adm-card-title">
+                    <SparkIcon size={16} className="adm-terracotta-icon" />
+                    <h2>智能录入</h2>
+                  </div>
+                  <span className="adm-hero-badge">LLM 解析 · 强 Schema 校验</span>
+                </div>
+
+                <form onSubmit={(e) => void handleIngest(e)}>
+                  <textarea
+                    rows={3}
+                    className="adm-hero-textarea"
+                    value={ingestText}
+                    onChange={(event) => setIngestText(event.target.value)}
+                    placeholder="直接说或粘贴：例如“周六上午10点带娃体检，提前1小时播报”或“农历八月十五妈妈生日”..."
+                  />
+
+                  <div className="adm-example-row">
+                    {AI_QUICK_EXAMPLES.map((example) => (
+                      <button
+                        key={example}
+                        type="button"
+                        className="adm-example-chip"
+                        onClick={() => setIngestText(example)}
+                      >
+                        {example}
+                      </button>
+                    ))}
+                  </div>
+
+                  {ingestFile && (
+                    <div className="adm-upload-preview">
+                      <div className="adm-upload-preview-main">
+                        {ingestPreviewUrl && (
+                          <img src={ingestPreviewUrl} alt="预览" />
+                        )}
+                        <div>
+                          <strong>{ingestFile.name}</strong>
+                          <span>将结合多模态模型提取关键日程</span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setIngestFile(null)}
+                        aria-label="移除图片"
+                      >
+                        <XIcon size={15} />
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="adm-hero-actions">
+                    <input
+                      ref={aiFileInputRef}
+                      type="file"
+                      accept="image/*"
+                      className="adm-hidden-input"
+                      onChange={(event) => {
+                        setIngestFile(event.target.files?.[0] || null);
+                        event.target.value = "";
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="adm-attach-btn"
+                      onClick={() => aiFileInputRef.current?.click()}
+                    >
+                      <PaperclipIcon size={14} />
+                      <span>上传通知/预约单截图</span>
+                    </button>
+
+                    <button
+                      type="submit"
+                      className="adm-btn-terracotta"
+                      disabled={ingesting}
+                    >
+                      <SparkIcon
+                        size={14}
+                        className={ingesting ? "adm-spin" : ""}
+                      />
+                      <span>{ingesting ? "正在解析..." : "智能解析并上屏"}</span>
+                    </button>
+                  </div>
+                </form>
+
+                {ingestResult && !ingestResult.item && (
+                  <div className="adm-ingest-note">
+                    <strong>{ingestResult.message}</strong>
+                    {ingestResult.candidates.length > 0 && (
+                      <span>候选：{ingestResult.candidates.join("、")}</span>
+                    )}
+                  </div>
+                )}
+              </section>
+
+              <section className="adm-card">
+                <div className="adm-card-head">
+                  <div className="adm-card-title">
+                    <PlusIcon size={16} className="adm-sage-icon" />
+                    <h2>手动新建</h2>
+                  </div>
+                  <span className="adm-card-sub">确定性直写 SQLite</span>
+                </div>
+
+                <form onSubmit={(e) => void handleAdd(e)} className="adm-form-stack">
+                  <ItemDynamicFields value={addForm} onChange={setAddForm} compact />
+                  <div className="adm-form-footer">
+                    <button
+                      type="submit"
+                      className="adm-btn-sage"
+                      disabled={adding}
+                    >
+                      <PlusIcon size={15} />
+                      <span>{adding ? "正在保存..." : "添加到看板"}</span>
+                    </button>
+                  </div>
+                </form>
+              </section>
+            </div>
+
+            {/* 右栏 (7/12)：看板事项管理中心 */}
+            <section className="adm-card adm-console-right">
+              <div className="adm-list-head">
+                <div className="adm-list-title-group">
+                  <h2>看板事项</h2>
+                  <span className="adm-active-badge adm-tabular">
+                    {counts.all} 项活跃
+                  </span>
+                </div>
+
+                <div className="adm-search-wrap">
+                  <SearchIcon size={14} />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(event) => setSearchQuery(event.target.value)}
+                    placeholder="搜索事项..."
+                  />
+                </div>
+              </div>
+
+              <div className="adm-filter-row" role="tablist" aria-label="事项筛选">
+                {(
+                  [
+                    ["all", "全部"],
+                    ["highlight", "强提醒"],
+                    ["event", "日程"],
+                    ["list", "清单"],
+                    ["countdown", "纪念日"],
+                    ["done", "已完成"],
+                    ["archived", "已归档"],
+                  ] as Array<[FilterKey, string]>
+                ).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    role="tab"
+                    aria-selected={filterKey === key}
+                    className={`adm-filter-pill ${filterKey === key ? "is-active" : ""}`}
+                    onClick={() => setFilterKey(key)}
+                  >
+                    <span>{label}</span>
+                    <em className="adm-tabular">{counts[key]}</em>
+                  </button>
+                ))}
+              </div>
+
+              <div className="adm-items-list">
+                {loading ? (
+                  <div className="adm-empty-box">正在读取事项…</div>
+                ) : filteredItems.length === 0 ? (
+                  <div className="adm-empty-box">
+                    <strong>当前分类下暂无事项</strong>
+                    <span>可在左侧智能录入或直接对客厅小爱说「看板记一下…」</span>
+                  </div>
+                ) : (
+                  filteredItems.map((item) => {
+                    const isDone = item.status === "done";
+                    const isArchived = item.status === "archived";
+                    const dueLabel = item.due_at
+                      ? item.is_lunar
+                        ? `农历 ${formatDate(item.due_at)}`
+                        : item.type === "countdown"
+                          ? formatDate(item.due_at, true)
+                          : `${formatDate(item.due_at)} ${formatTime(item.due_at)}`.trim()
+                      : item.target_date
+                        ? `${item.is_lunar ? "农历 " : ""}${formatDate(item.target_date)}`
+                        : null;
+
+                    return (
+                      <div
+                        key={item.id}
+                        className={`adm-item-row ${
+                          isDone || isArchived ? "is-muted" : ""
+                        }`}
+                      >
+                        <div className="adm-item-main">
+                          <span
+                            className={`adm-type-dot type-${item.type} ${
+                              isDone || isArchived ? "is-done" : ""
+                            }`}
+                          />
+                          <div className="adm-item-content">
+                            <div className="adm-item-title-line">
+                              <strong className={isDone ? "is-strike" : ""}>
+                                {item.title}
+                              </strong>
+                              <span className={`adm-type-badge type-${item.type}`}>
+                                {typeLabel(item.type)}
+                              </span>
+                              {item.is_lunar && (
+                                <span className="adm-mini-badge">农历</span>
+                              )}
+                            </div>
+
+                            {(dueLabel ||
+                              item.countdown_text ||
+                              item.is_recurring ||
+                              item.remind_at) && (
+                              <div className="adm-item-meta adm-tabular">
+                                {dueLabel && (
+                                  <span>
+                                    <ClockIcon size={12} />
+                                    {dueLabel}
+                                  </span>
+                                )}
+                                {item.countdown_text && (
+                                  <span className="adm-meta-terracotta">
+                                    {item.countdown_text}
+                                  </span>
+                                )}
+                                {item.is_recurring && (
+                                  <span className="adm-meta-sage">
+                                    <RepeatIcon size={12} />
+                                    {recurrenceLabel(item)}
+                                  </span>
+                                )}
+                                {item.remind_at && (
+                                  <span>
+                                    <VolumeIcon size={12} />
+                                    {formatTime(item.remind_at)} 播报
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="adm-item-actions">
+                          <button
+                            type="button"
+                            onClick={() => openEdit(item)}
+                            title="编辑事项"
+                            aria-label={`编辑 ${item.title}`}
+                          >
+                            <EditIcon size={15} />
+                          </button>
+                          <button
+                            type="button"
+                            className={
+                              item.status === "active"
+                                ? "is-sage-hover"
+                                : "is-sage"
+                            }
+                            onClick={() => void handleCompleteOrRestore(item)}
+                            title={item.status === "active" ? "标为已完成" : "恢复为活跃"}
+                            aria-label={
+                              item.status === "active"
+                                ? `完成 ${item.title}`
+                                : `恢复 ${item.title}`
+                            }
+                          >
+                            {item.status === "active" ? (
+                              <CheckIcon size={15} />
+                            ) : (
+                              <RotateCcwIcon size={15} />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            className="is-danger-hover"
+                            onClick={() => void handleArchive(item)}
+                            title={isArchived ? "永久删除" : "归档事项"}
+                            aria-label={
+                              isArchived
+                                ? `永久删除 ${item.title}`
+                                : `归档 ${item.title}`
+                            }
+                          >
+                            <TrashIcon size={15} />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </section>
+          </div>
+        )}
+
+        {/* ======================== TAB 2: 家庭相册 ======================== */}
+        {activeTab === "album" && (
+          <div className="adm-album-tab">
+            <section className="adm-card adm-album-bar">
+              <div className="adm-album-bar-left">
+                <div className="adm-album-icon">
+                  <ImageIcon size={18} />
+                </div>
+                <div>
+                  <div className="adm-album-title-row">
+                    <h2>居家瞬间相册</h2>
+                    <span className="adm-tabular">
+                      共 {album?.photos.length || 0} 张
+                    </span>
+                  </div>
+                  <p>
+                    本地目录：<code>data/album</code> · 适配平板 16:10 宽幅画廊
+                  </p>
+                </div>
+              </div>
+
+              <div className="adm-album-bar-right">
+                <div className="adm-interval-pill">
+                  <span>轮换间隔</span>
+                  <input
+                    type="number"
+                    min={3}
+                    max={3600}
+                    value={albumInterval}
+                    onChange={(event) => setAlbumInterval(Number(event.target.value))}
+                    className="adm-tabular"
+                  />
+                  <span>秒</span>
+                </div>
+                <button
+                  type="button"
+                  className="adm-btn-soft"
+                  onClick={() => void saveAlbumInterval()}
+                  disabled={albumBusy}
+                >
+                  保存
+                </button>
+                <AlbumImportButton onFiles={(files) => void importAlbum(files)}>
+                  <span className="adm-btn-terracotta adm-btn-inline">
+                    <UploadIcon size={14} />
+                    上传图片
+                  </span>
+                </AlbumImportButton>
+                <AlbumImportButton
+                  folder
+                  onFiles={(files) => void importAlbum(files)}
+                >
+                  <span className="adm-btn-soft adm-btn-inline">选择文件夹</span>
+                </AlbumImportButton>
+              </div>
+            </section>
+
+            <div className="adm-album-grid">
+              {album?.photos.map((photo) => (
+                <div className="adm-photo-card" key={photo.id}>
+                  <img
+                    src={photo.url}
+                    alt={photo.original_name}
+                    loading="lazy"
+                  />
+                  <div className="adm-photo-overlay">
+                    <strong>{photo.original_name}</strong>
+                    <div className="adm-photo-overlay-foot">
+                      <span>{formatDate(photo.imported_at, true)}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void deleteAlbumPhoto(photo.id, photo.original_name)
+                        }
+                        disabled={albumBusy}
+                      >
+                        删除
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+
+              <AlbumImportButton onFiles={(files) => void importAlbum(files)}>
+                <div className="adm-photo-add">
+                  <div className="adm-photo-add-circle">
+                    <PlusIcon size={20} />
+                  </div>
+                  <span>点击添加家庭照片</span>
+                </div>
+              </AlbumImportButton>
+            </div>
+          </div>
+        )}
+
+        {/* ======================== TAB 3: 系统与小爱 ======================== */}
+        {activeTab === "system" && (
+          <div className="adm-system-tab">
+            <div className="adm-service-grid">
+              {[
+                {
+                  name: "定时调度器",
+                  status: health?.scheduler_running ? "运行中" : "未启用",
+                  healthy: Boolean(health?.scheduler_running),
+                  detail: "每日 00:05 轮转 · 60s 到期提醒巡检",
+                  icon: <ServerIcon size={16} />,
+                },
+                {
+                  name: "LLM 结构化引擎",
+                  status: health?.llm_configured ? "已配置" : "确定式模式",
+                  healthy: Boolean(health?.llm_configured),
+                  detail: health?.llm_configured
+                    ? "Pydantic 强校验 · 支持图文录入"
+                    : "未配置 API Key，使用规则解析",
+                  icon: <CpuIcon size={16} />,
+                },
+                {
+                  name: "Songloft 语音网关",
+                  status: health?.songloft_configured ? "已连接" : "未配置 Token",
+                  healthy: Boolean(health?.songloft_configured),
+                  detail: "接收小爱语音指令与定时 TTS 播报",
+                  icon: <RadioIcon size={16} />,
+                },
+                {
+                  name: "飞书长连接",
+                  status: health?.feishu_running
+                    ? "长连接中"
+                    : health?.feishu_configured
+                      ? "未启动"
+                      : "未启用",
+                  healthy: Boolean(health?.feishu_running),
+                  detail: health?.feishu_running
+                    ? "WebSocket 远程录入在线"
+                    : "外出远程录入可选通道",
+                  icon: <MessageSquareIcon size={16} />,
+                },
+              ].map((svc) => (
+                <div className="adm-card adm-service-card" key={svc.name}>
+                  <div className="adm-service-top">
+                    <div className="adm-service-icon">{svc.icon}</div>
+                    <span
+                      className={`adm-service-badge ${svc.healthy ? "is-on" : ""}`}
+                    >
+                      <i />
+                      {svc.status}
+                    </span>
+                  </div>
+                  <div>
+                    <h3>{svc.name}</h3>
+                    <p>{svc.detail}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="adm-system-lower">
+              <section className="adm-hero-card adm-system-hero">
+                <div>
+                  <div className="adm-card-head">
+                    <div className="adm-card-title">
+                      <VolumeIcon size={16} className="adm-terracotta-icon" />
+                      <h3>小爱语音触发与天气服务</h3>
+                    </div>
+                    <span className="adm-card-sub">
+                      {weather?.available
+                        ? `${weather.city || ""}${weather.district || ""} · ${weather.weather || ""} ${Math.round(weather.temperature ?? 0)}°`
+                        : "等待天气缓存"}
+                    </span>
+                  </div>
+
+                  <div className="adm-trigger-box">
+                    <p>Songloft 拦截触发词速查（已隔离听歌与小米原生闹钟）</p>
+                    <div className="adm-trigger-grid">
+                      <div>
+                        <strong className="is-terracotta">新增：</strong>
+                        <span>看板记一下…</span>
+                      </div>
+                      <div>
+                        <strong className="is-sage">销项：</strong>
+                        <span>看板完成了 / 划掉…</span>
+                      </div>
+                      <div>
+                        <strong className="is-blue">撤销：</strong>
+                        <span>看板撤销上一条</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {weather && (
+                  <div className="adm-weather-meta adm-tabular">
+                    <span>
+                      活跃时段：{weather.active_window}（每 {weather.refresh_minutes} 分钟）
+                    </span>
+                    {weather.credits_remaining !== null && (
+                      <span>UAPI 剩余积分：{weather.credits_remaining}</span>
+                    )}
+                    {weather.fetched_at && (
+                      <span>
+                        上次同步：{formatDate(weather.fetched_at)} {formatTime(weather.fetched_at)}
+                      </span>
+                    )}
+                  </div>
+                )}
+              </section>
+
+              <section className="adm-card adm-system-data">
+                <div>
+                  <div className="adm-card-head">
+                    <div className="adm-card-title">
+                      <DatabaseIcon size={16} className="adm-sage-icon" />
+                      <h3>数据与日历订阅</h3>
+                    </div>
+                  </div>
+
+                  <div className="adm-db-box">
+                    <div>
+                      <strong>homeslate.db</strong>
+                      <span className="adm-tabular">
+                        活跃事项 {health?.items_active ?? counts.all} · 版本 r
+                        {health?.revision ?? 0} · 每日 03:00 自动备份
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      className="adm-btn-sage adm-btn-sm"
+                      onClick={handleManualRefresh}
+                    >
+                      刷新状态
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <p className="adm-ics-label">手机系统日历只读订阅（.ics）</p>
+                  <div className="adm-ics-box">
+                    <code>{icsUrl}</code>
+                    <button type="button" onClick={copyIcsUrl}>
+                      <CopyIcon size={13} />
+                      <span>复制</span>
+                    </button>
+                  </div>
+                </div>
+              </section>
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* 编辑弹窗 */}
+      {editing && (
+        <div
+          className="modal-backdrop"
+          role="presentation"
+          onClick={() => setEditing(null)}
+        >
+          <form
+            onSubmit={(e) => void handleSaveEdit(e)}
+            className="adm-card adm-edit-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`编辑 ${editing.title}`}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="adm-card-head">
+              <h3>编辑事项</h3>
+              <button
+                type="button"
+                className="adm-modal-close"
+                onClick={() => setEditing(null)}
+                aria-label="关闭"
+              >
+                <XIcon size={16} />
+              </button>
+            </div>
+
+            <div className="adm-form-stack">
+              <ItemDynamicFields value={editForm} onChange={setEditForm} />
+
+              <label className="adm-field">
+                <span>状态</span>
+                <select
+                  className="adm-input adm-input-sm"
+                  value={editForm.status}
+                  onChange={(event) =>
+                    setEditForm({
+                      ...editForm,
+                      status: event.target.value as ItemStatus,
+                    })
+                  }
+                >
+                  <option value="active">待处理</option>
+                  <option value="done">已完成</option>
+                  <option value="archived">已归档</option>
+                </select>
+              </label>
+
+              <div className="adm-modal-actions">
+                <button
+                  type="button"
+                  className="danger-button"
+                  onClick={() => void handleHardDelete()}
+                  disabled={savingEdit}
+                >
+                  <TrashIcon size={15} />
+                  <span>永久删除</span>
+                </button>
+                <div className="adm-modal-actions-right">
+                  <button
+                    type="button"
+                    className="adm-btn-soft"
+                    onClick={() => setEditing(null)}
+                  >
+                    取消
+                  </button>
+                  <button
+                    type="submit"
+                    className="adm-btn-terracotta"
+                    disabled={savingEdit}
+                  >
+                    {savingEdit ? "正在保存..." : "保存修改"}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* 底部浮动 Toast（支持撤销操作） */}
+      {toast && (
+        <div key={toast.id} className="adm-toast" role="status">
+          <CheckCircleIcon size={16} className="adm-toast-icon" />
+          <div className="adm-toast-copy">
+            <strong>{toast.message}</strong>
+            {toast.sub && <span>{toast.sub}</span>}
+          </div>
+          {toast.onUndo && (
+            <button type="button" onClick={toast.onUndo}>
+              <RotateCcwIcon size={14} />
+              <span>撤销</span>
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

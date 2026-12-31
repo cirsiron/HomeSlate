@@ -1,0 +1,79 @@
+from __future__ import annotations
+
+import sqlite3
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Iterator
+
+
+SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS items (
+    id                 TEXT PRIMARY KEY,
+    type               TEXT NOT NULL,
+    title              TEXT NOT NULL,
+    due_at             DATETIME,
+    remind_at          DATETIME,
+    recurrence_type    TEXT NOT NULL DEFAULT 'none',
+    recurrence_val     TEXT,
+    is_lunar           INTEGER NOT NULL DEFAULT 0,
+    countdown_mode     TEXT NOT NULL DEFAULT 'down',
+    remind_before_days INTEGER NOT NULL DEFAULT 0,
+    status             TEXT NOT NULL DEFAULT 'active',
+    source_raw         TEXT,
+    created_at         DATETIME NOT NULL,
+    updated_at         DATETIME NOT NULL,
+    completed_at       DATETIME,
+    archived_at        DATETIME,
+    remind_notified_at DATETIME
+);
+
+CREATE INDEX IF NOT EXISTS idx_items_status ON items(status);
+CREATE INDEX IF NOT EXISTS idx_items_due_at ON items(due_at);
+CREATE INDEX IF NOT EXISTS idx_items_remind_at ON items(remind_at);
+
+CREATE TABLE IF NOT EXISTS app_settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS album_photos (
+    id            TEXT PRIMARY KEY,
+    digest        TEXT NOT NULL UNIQUE,
+    filename      TEXT NOT NULL UNIQUE,
+    original_name TEXT NOT NULL,
+    imported_at   TEXT NOT NULL
+);
+"""
+
+
+class Database:
+    def __init__(self, path: Path | str) -> None:
+        self.path = Path(path)
+
+    def init(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self.connection() as conn:
+            conn.executescript(SCHEMA_SQL)
+        with sqlite3.connect(self.path) as conn:
+            conn.execute("PRAGMA journal_mode=WAL")
+
+    @contextmanager
+    def connection(self) -> Iterator[sqlite3.Connection]:
+        conn = sqlite3.connect(self.path, timeout=30)
+        conn.row_factory = sqlite3.Row
+        try:
+            yield conn
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+    def backup(self, destination: Path | str) -> Path:
+        destination = Path(destination)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        with sqlite3.connect(self.path) as source, sqlite3.connect(destination) as target:
+            source.backup(target)
+        return destination
+

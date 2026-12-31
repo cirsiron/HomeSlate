@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="HomeSlate">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FDF7EC"/>
+      <stop offset="55%" stop-color="#F5DFC0"/>
+      <stop offset="100%" stop-color="#E7BE8B"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="78%" cy="18%" r="48%">
+      <stop offset="0%" stop-color="#FFFDF7" stop-opacity="0.88"/>
+      <stop offset="55%" stop-color="#FFE8BA" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#E7BE8B" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="roof" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#E9865B"/>
+      <stop offset="55%" stop-color="#D96B43"/>
+      <stop offset="100%" stop-color="#C0522B"/>
+    </linearGradient>
+    <linearGradient id="slate" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#FBF7F2"/>
+    </linearGradient>
+    <linearGradient id="sage" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#4AA080"/>
+      <stop offset="100%" stop-color="#2F7A5E"/>
+    </linearGradient>
+  </defs>
+
+  <!-- 暖杏圆角底 -->
+  <rect width="512" height="512" rx="116" fill="url(#bg)"/>
+  <rect width="512" height="512" rx="116" fill="url(#glow)"/>
+
+  <!-- 卡片柔影 -->
+  <rect x="142" y="218" width="228" height="202" rx="44" fill="#9A5B2A" opacity="0.11"/>
+  <rect x="146" y="214" width="220" height="200" rx="42" fill="#9A5B2A" opacity="0.07"/>
+
+  <!-- 白色圆角看板主体 -->
+  <rect x="138" y="204" width="236" height="202" rx="42" fill="url(#slate)"/>
+  <rect x="138" y="204" width="236" height="202" rx="42" fill="none" stroke="#8C5328" stroke-opacity="0.07" stroke-width="3"/>
+
+  <!-- 屋檐下轻微投影（仅落在背景上，视觉更立体） -->
+  <path
+    d="M110 218 L236 116 C248 106 264 106 276 116 L402 218"
+    fill="none"
+    stroke="#9A4A24"
+    stroke-opacity="0.14"
+    stroke-width="32"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    transform="translate(0, 7)"
+  />
+
+  <!-- 陶土暖橙屋檐（融合 Home 意象） -->
+  <path
+    d="M110 212 L236 110 C248 100 264 100 276 110 L402 212"
+    fill="none"
+    stroke="url(#roof)"
+    stroke-width="32"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+
+  <!-- 看板内容行 1：鼠尾草绿完成勾 + 深暖炭条 -->
+  <circle cx="198" cy="276" r="21" fill="url(#sage)"/>
+  <path
+    d="M188.5 276.5 L195 283 L208.5 268.5"
+    fill="none"
+    stroke="#FFFFFF"
+    stroke-width="7.2"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <rect x="235" y="265" width="94" height="22" rx="11" fill="#2B2724" opacity="0.86"/>
+
+  <!-- 看板内容行 2：陶土提醒点 + 暖灰石条 -->
+  <circle cx="198" cy="338" r="18" fill="#D96B43" opacity="0.18"/>
+  <circle cx="198" cy="338" r="9.5" fill="#D96B43"/>
+  <rect x="235" y="327" width="72" height="22" rx="11" fill="#C9BCAD"/>
+</svg>

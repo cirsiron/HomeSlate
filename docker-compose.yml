@@ -1,0 +1,19 @@
+services:
+  homeslate:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      DATABASE_PATH: /data/homeslate.db
+      FAMILY_PROFILE_PATH: /data/family_profile.yaml
+      UPLOADS_DIR: /data/uploads
+      BACKUP_DIR: /data/backups
+      SONGLOFT_BASE_URL: http://host.docker.internal:58091
+    volumes:
+      - ./data:/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+

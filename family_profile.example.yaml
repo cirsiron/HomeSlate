@@ -1,0 +1,11 @@
+# 复制为 family_profile.yaml 后填写。family_profile.yaml 已被 .gitignore 忽略。
+# 这里写到的内容会作为只读上下文注入语音/文本解析 Prompt。
+# 不要填写密码、Token 等敏感信息。
+family_name: ""
+members: []
+home_address: ""
+notes: |
+  在这里补充称呼、常用地点、物品叫法、固定习惯等。例如：
+  - 孩子小名：豆豆
+  - “家里那台车”指沪Axxxxx
+  - 常去的医院：社区医院

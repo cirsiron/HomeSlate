@@ -1,0 +1,333 @@
+from __future__ import annotations
+
+import re
+from datetime import date
+from typing import Literal, Optional
+
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+from app.time_utils import iso_datetime
+
+ItemType = Literal["highlight", "event", "list", "countdown"]
+RecurrenceType = Literal["none", "daily", "weekly", "monthly", "yearly", "interval_days"]
+ItemStatus = Literal["active", "done", "archived"]
+CountdownMode = Literal["down", "up"]
+
+_WEEKDAY_MAP = {
+    "1": 1,
+    "2": 2,
+    "3": 3,
+    "4": 4,
+    "5": 5,
+    "6": 6,
+    "7": 7,
+    "一": 1,
+    "二": 2,
+    "三": 3,
+    "四": 4,
+    "五": 5,
+    "六": 6,
+    "日": 7,
+    "天": 7,
+    "mon": 1,
+    "tue": 2,
+    "wed": 3,
+    "thu": 4,
+    "fri": 5,
+    "sat": 6,
+    "sun": 7,
+}
+
+
+def normalize_iso(value: object) -> object:
+    if value is None or value == "":
+        return None
+    return iso_datetime(str(value))
+
+
+def normalize_recurrence_val(
+    recurrence_type: RecurrenceType, recurrence_val: str | None
+) -> str | None:
+    if recurrence_type == "none":
+        return None
+    if recurrence_type == "daily":
+        return None
+    if recurrence_val is None or str(recurrence_val).strip() == "":
+        return None
+
+    raw = str(recurrence_val).strip()
+    if recurrence_type == "weekly":
+        tokens = [token for token in re.split(r"[,，、/\s]+", raw) if token]
+        if len(tokens) == 1:
+            token = tokens[0].removeprefix("周").removeprefix("星期")
+            if len(token) > 1 and all(ch in "一二三四五六日天" for ch in token):
+                tokens = list(token)
+            else:
+                tokens = [token]
+        values: set[int] = set()
+        for token in tokens:
+            cleaned = token.removeprefix("周").removeprefix("星期").lower()
+            if cleaned not in _WEEKDAY_MAP:
+                raise ValueError(f"weekly 只接受 1-7 或周一至周日: {raw}")
+            values.add(_WEEKDAY_MAP[cleaned])
+        return ",".join(str(v) for v in sorted(values))
+
+    if recurrence_type == "monthly":
+        match = re.search(r"\d+", raw)
+        if not match:
+            raise ValueError(f"monthly 需要 1-31 的日期: {raw}")
+        day = int(match.group())
+        if not 1 <= day <= 31:
+            raise ValueError("monthly 日期必须在 1-31 之间")
+        return str(day)
+
+    if recurrence_type == "yearly":
+        match = re.fullmatch(r"(\d{1,2})[-/.月](\d{1,2})日?", raw)
+        if not match:
+            raise ValueError(f"yearly 需要 MM-DD 格式: {raw}")
+        month, day = int(match.group(1)), int(match.group(2))
+        if not 1 <= month <= 12:
+            raise ValueError("yearly 月份必须在 01-12 之间")
+        if not 1 <= day <= 31:
+            raise ValueError("yearly 日期必须在 01-31 之间")
+        try:
+            date(2024 if month == 2 and day == 29 else 2025, month, day)
+        except ValueError as exc:
+            raise ValueError(f"无效的年度日期: {raw}") from exc
+        return f"{month:02d}-{day:02d}"
+
+    if recurrence_type == "interval_days":
+        match = re.search(r"\d+", raw)
+        if not match:
+            raise ValueError(f"interval_days 需要正整数天数: {raw}")
+        days = int(match.group())
+        if days < 1:
+            raise ValueError("interval_days 必须大于 0")
+        return str(days)
+
+    return None
+
+
+class ItemFields(BaseModel):
+    type: ItemType
+    title: str = Field(min_length=1, max_length=200)
+    due_at: str | None = None
+    remind_at: str | None = None
+    recurrence_type: RecurrenceType = "none"
+    recurrence_val: str | None = None
+    is_lunar: bool = False
+    countdown_mode: CountdownMode = "down"
+    remind_before_days: int = Field(default=0, ge=0, le=365)
+    source_raw: str | None = Field(default=None, max_length=4000)
+
+    @field_validator("title")
+    @classmethod
+    def strip_title(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("标题不能为空")
+        return value
+
+    @field_validator("due_at", "remind_at", mode="before")
+    @classmethod
+    def normalize_times(cls, value: object) -> object:
+        return normalize_iso(value)
+
+    @model_validator(mode="after")
+    def normalize_recurrence(self) -> "ItemFields":
+        if self.recurrence_type == "yearly" and self.recurrence_val is None:
+            if self.due_at and not self.is_lunar:
+                self.recurrence_val = str(self.due_at)[5:10]
+        if self.recurrence_type not in ("none", "daily") and self.recurrence_val is None:
+            if not (
+                self.is_lunar
+                and self.type in ("countdown", "event", "highlight", "list")
+                and self.due_at is not None
+            ):
+                raise ValueError("重复规则需要 recurrence_val")
+        self.recurrence_val = normalize_recurrence_val(
+            self.recurrence_type, self.recurrence_val
+        )
+        if self.is_lunar and self.recurrence_type not in ("none", "yearly"):
+            raise ValueError("农历目前仅支持每年重复")
+        if self.type == "countdown" and self.is_lunar and self.recurrence_type == "none":
+            self.recurrence_type = "yearly"
+        return self
+
+
+class ItemCreate(ItemFields):
+    pass
+
+
+class ItemUpdate(BaseModel):
+    type: ItemType | None = None
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    due_at: str | None = None
+    remind_at: str | None = None
+    recurrence_type: RecurrenceType | None = None
+    recurrence_val: str | None = None
+    is_lunar: bool | None = None
+    countdown_mode: CountdownMode | None = None
+    remind_before_days: int | None = Field(default=None, ge=0, le=365)
+    status: ItemStatus | None = None
+    source_raw: str | None = Field(default=None, max_length=4000)
+
+    @field_validator("title")
+    @classmethod
+    def strip_title(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        if not value:
+            raise ValueError("标题不能为空")
+        return value
+
+    @field_validator("due_at", "remind_at", mode="before")
+    @classmethod
+    def normalize_times(cls, value: object) -> object:
+        return normalize_iso(value)
+
+
+class ItemOut(ItemFields):
+    id: str
+    status: ItemStatus
+    created_at: str
+    updated_at: str
+    completed_at: str | None = None
+    archived_at: str | None = None
+    remind_notified_at: str | None = None
+    is_recurring: bool = False
+    days_delta: int | None = None
+    countdown_text: str | None = None
+    alert_active: bool = False
+    target_date: str | None = None
+
+
+class BoardResponse(BaseModel):
+    now: str
+    window_start: str
+    window_end: str
+    revision: int
+    highlights: list[ItemOut]
+    countdowns: list[ItemOut]
+    events: list[ItemOut]
+    lists: list[ItemOut]
+
+
+class AlbumPhoto(BaseModel):
+    id: str
+    original_name: str
+    url: str
+    imported_at: str
+
+
+class AlbumSettings(BaseModel):
+    interval_seconds: int = Field(default=10, ge=3, le=3600)
+    photos: list[AlbumPhoto] = Field(default_factory=list)
+
+
+class AlbumImportResult(BaseModel):
+    imported: int
+    skipped: int
+
+
+class CompleteResponse(BaseModel):
+    item: ItemOut
+    undo_token: str
+
+
+class UndoResponse(BaseModel):
+    restored: bool
+    item: ItemOut | None = None
+    message: str
+
+
+class NewItemSchema(BaseModel):
+    type: Literal["highlight", "event", "list", "countdown"]
+    title: str = Field(min_length=1, max_length=200)
+    due_at: Optional[str] = Field(
+        None, description="公历 ISO 时间，如 2026-05-20T20:00:00"
+    )
+    remind_at: Optional[str] = Field(None, description="需要小爱播报的具体时间")
+    recurrence_type: Literal[
+        "none", "daily", "weekly", "monthly", "yearly", "interval_days"
+    ] = "none"
+    recurrence_val: Optional[str] = Field(
+        None,
+        description="weekly填1-7逗号分隔如'1,3,5'；monthly填日期如'15'；yearly填'MM-DD'；interval_days填天数",
+    )
+    is_lunar: bool = Field(False, description="用户明确提到农历/阴历时为 true")
+    countdown_mode: Literal["down", "up"] = "down"
+    remind_before_days: int = Field(0, description="提前几天提醒，纪念日默认可给 3")
+
+
+class VoiceAction(BaseModel):
+    intent: Literal[
+        "create", "complete_once", "delete_rule", "undo", "ambiguous", "not_found"
+    ]
+    new_item: Optional[NewItemSchema] = None
+    target_item_id: Optional[str] = None
+    candidates: list[str] = Field(
+        default_factory=list, description="模糊匹配到多条时返回候选标题"
+    )
+    tts_reply: str = Field(..., max_length=30)
+
+
+class IngestRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=4000)
+
+
+class IngestResponse(BaseModel):
+    intent: str
+    message: str
+    item: ItemOut | None = None
+    candidates: list[str] = Field(default_factory=list)
+
+
+class HealthResponse(BaseModel):
+    status: Literal["ok", "degraded"]
+    app: str
+    time: str
+    revision: int
+    items_active: int
+    scheduler_running: bool
+    llm_configured: bool
+    songloft_configured: bool
+    feishu_configured: bool = False
+    feishu_running: bool = False
+
+
+class WeatherForecastDay(BaseModel):
+    date: str
+    week: str | None = None
+    temp_max: float | int | None = None
+    temp_min: float | int | None = None
+    weather_day: str | None = None
+    weather_night: str | None = None
+    sunrise: str | None = None
+    sunset: str | None = None
+    uv_index: float | int | None = None
+
+
+class WeatherResponse(BaseModel):
+    available: bool
+    stale: bool = True
+    in_active_window: bool = False
+    fetched_at: str | None = None
+    report_time: str | None = None
+    refresh_minutes: int = 45
+    active_window: str = "07:00-23:00"
+    credits_remaining: int | None = None
+    province: str | None = None
+    city: str | None = None
+    district: str | None = None
+    adcode: str | None = None
+    weather: str | None = None
+    weather_icon: str | None = None
+    temperature: float | int | None = None
+    temp_min: float | int | None = None
+    temp_max: float | int | None = None
+    wind_direction: str | None = None
+    wind_power: str | None = None
+    humidity: int | float | None = None
+    forecast: list[WeatherForecastDay] = Field(default_factory=list)

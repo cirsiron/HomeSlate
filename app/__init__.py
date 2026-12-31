@@ -1,0 +1,2 @@
+"""HomeSlate application package."""
+

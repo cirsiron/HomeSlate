@@ -1,0 +1,129 @@
+import type {
+  AlbumImportResult,
+  AlbumSettings,
+  BoardItem,
+  BoardResponse,
+  CompleteResponse,
+  HealthResponse,
+  IngestResponse,
+  ItemPayload,
+  ItemStatus,
+  UndoResponse,
+  WeatherSnapshot,
+} from "./types";
+
+async function request<T>(input: RequestInfo | URL, init?: RequestInit): Promise<T> {
+  const response = await fetch(input, init);
+  if (!response.ok) {
+    let detail = `请求失败 (${response.status})`;
+    const text = await response.text();
+    try {
+      const body = JSON.parse(text);
+      if (typeof body.detail === "string") {
+        detail = body.detail;
+      } else if (Array.isArray(body.detail)) {
+        detail = body.detail.map((part: { msg?: string }) => part.msg).filter(Boolean).join("；");
+      }
+    } catch {
+      if (text) detail = text;
+    }
+    throw new Error(detail);
+  }
+  if (response.status === 204) {
+    return undefined as T;
+  }
+  return (await response.json()) as T;
+}
+
+export interface ItemQuery {
+  status?: ItemStatus;
+  include_done?: boolean;
+  include_archived?: boolean;
+}
+
+export const api = {
+  getBoard(): Promise<BoardResponse> {
+    return request<BoardResponse>("/api/board");
+  },
+
+  getItems(params: ItemQuery = {}): Promise<BoardItem[]> {
+    const search = new URLSearchParams();
+    if (params.status) search.set("status", params.status);
+    if (params.include_done) search.set("include_done", "true");
+    if (params.include_archived) search.set("include_archived", "true");
+    const query = search.toString();
+    return request<BoardItem[]>(`/api/items${query ? `?${query}` : ""}`);
+  },
+
+  createItem(payload: ItemPayload): Promise<BoardItem> {
+    return request<BoardItem>("/api/items", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  updateItem(id: string, payload: Partial<ItemPayload> & { status?: ItemStatus }): Promise<BoardItem> {
+    return request<BoardItem>(`/api/items/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deleteItem(id: string, hard = false): Promise<{ ok: boolean; id: string; hard: boolean }> {
+    return request(`/api/items/${id}?hard=${hard ? "true" : "false"}`, { method: "DELETE" });
+  },
+
+  completeItem(id: string): Promise<CompleteResponse> {
+    return request<CompleteResponse>(`/api/items/${id}/complete`, { method: "POST" });
+  },
+
+  undo(token: string): Promise<UndoResponse> {
+    return request<UndoResponse>(`/api/undo/${token}`, { method: "POST" });
+  },
+
+  health(): Promise<HealthResponse> {
+    return request<HealthResponse>("/api/health");
+  },
+
+  getWeather(): Promise<WeatherSnapshot> {
+    return request<WeatherSnapshot>("/api/weather");
+  },
+
+  getAlbumSettings(): Promise<AlbumSettings> {
+    return request<AlbumSettings>("/api/album/settings");
+  },
+
+  updateAlbumInterval(intervalSeconds: number): Promise<AlbumSettings> {
+    return request<AlbumSettings>("/api/album/settings", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ interval_seconds: intervalSeconds, photos: [] }),
+    });
+  },
+
+  importAlbumPhotos(files: FileList): Promise<AlbumImportResult> {
+    const form = new FormData();
+    for (const file of Array.from(files)) form.append("files", file);
+    return request<AlbumImportResult>("/api/album/photos", {
+      method: "POST",
+      body: form,
+    });
+  },
+
+  deleteAlbumPhoto(id: string): Promise<AlbumSettings> {
+    return request<AlbumSettings>(`/api/album/photos/${id}`, { method: "DELETE" });
+  },
+
+  ingest(text: string, image: File | null): Promise<IngestResponse> {
+    const form = new FormData();
+    if (text.trim()) form.append("text", text.trim());
+    if (image) form.append("image", image);
+    return request<IngestResponse>("/api/ingest", {
+      method: "POST",
+      body: form,
+    });
+  },
+};
+

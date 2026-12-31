@@ -1,0 +1,144 @@
+export type ItemType = "highlight" | "event" | "list" | "countdown";
+export type RecurrenceType =
+  | "none"
+  | "daily"
+  | "weekly"
+  | "monthly"
+  | "yearly"
+  | "interval_days";
+export type ItemStatus = "active" | "done" | "archived";
+export type CountdownMode = "down" | "up";
+
+export interface BoardItem {
+  id: string;
+  type: ItemType;
+  title: string;
+  due_at: string | null;
+  remind_at: string | null;
+  recurrence_type: RecurrenceType;
+  recurrence_val: string | null;
+  is_lunar: boolean;
+  countdown_mode: CountdownMode;
+  remind_before_days: number;
+  status: ItemStatus;
+  source_raw: string | null;
+  created_at: string;
+  updated_at: string;
+  completed_at: string | null;
+  archived_at: string | null;
+  remind_notified_at: string | null;
+  is_recurring: boolean;
+  days_delta: number | null;
+  countdown_text: string | null;
+  alert_active: boolean;
+  target_date: string | null;
+}
+
+export interface BoardResponse {
+  now: string;
+  window_start: string;
+  window_end: string;
+  revision: number;
+  highlights: BoardItem[];
+  countdowns: BoardItem[];
+  events: BoardItem[];
+  lists: BoardItem[];
+}
+
+export interface AlbumPhoto {
+  id: string;
+  original_name: string;
+  url: string;
+  imported_at: string;
+}
+
+export interface AlbumSettings {
+  interval_seconds: number;
+  photos: AlbumPhoto[];
+}
+
+export interface AlbumImportResult {
+  imported: number;
+  skipped: number;
+}
+
+export interface ItemPayload {
+  type: ItemType;
+  title: string;
+  due_at?: string | null;
+  remind_at?: string | null;
+  recurrence_type: RecurrenceType;
+  recurrence_val?: string | null;
+  is_lunar: boolean;
+  countdown_mode: CountdownMode;
+  remind_before_days: number;
+  source_raw?: string | null;
+}
+
+export interface CompleteResponse {
+  item: BoardItem;
+  undo_token: string;
+}
+
+export interface UndoResponse {
+  restored: boolean;
+  item: BoardItem | null;
+  message: string;
+}
+
+export interface IngestResponse {
+  intent: string;
+  message: string;
+  item: BoardItem | null;
+  candidates: string[];
+}
+
+export interface HealthResponse {
+  status: "ok" | "degraded";
+  app: string;
+  time: string;
+  revision: number;
+  items_active: number;
+  scheduler_running: boolean;
+  llm_configured: boolean;
+  songloft_configured: boolean;
+  feishu_configured?: boolean;
+  feishu_running?: boolean;
+}
+
+export interface WeatherForecastDay {
+  date: string;
+  week: string | null;
+  temp_max: number | null;
+  temp_min: number | null;
+  weather_day: string | null;
+  weather_night: string | null;
+  sunrise: string | null;
+  sunset: string | null;
+  uv_index: number | null;
+}
+
+export interface WeatherSnapshot {
+  available: boolean;
+  stale: boolean;
+  in_active_window: boolean;
+  fetched_at: string | null;
+  report_time: string | null;
+  refresh_minutes: number;
+  active_window: string;
+  credits_remaining: number | null;
+  province?: string | null;
+  city?: string | null;
+  district?: string | null;
+  adcode?: string | null;
+  weather?: string | null;
+  weather_icon?: string | null;
+  temperature?: number | null;
+  temp_min?: number | null;
+  temp_max?: number | null;
+  wind_direction?: string | null;
+  wind_power?: string | null;
+  humidity?: number | null;
+  forecast: WeatherForecastDay[];
+}
+
