@@ -745,6 +745,7 @@ export function Board({
   const [logsOpen, setLogsOpen] = useState(false);
   const [mealOpen, setMealOpen] = useState(false);
   const [choresOpen, setChoresOpen] = useState(false);
+  const [quietFocus, setQuietFocus] = useState(false);
   const [album, setAlbum] = useState<AlbumSettings | null>(null);
   const [weather, setWeather] = useState<WeatherSnapshot | null>(null);
   const toastTimerRef = useRef<number | undefined>(undefined);
@@ -1297,6 +1298,23 @@ export function Board({
               <div className="card-heading">
                 <div className="card-heading-group">
                   <h2>{tr("今日安排", "Today")}</h2>
+                  <button
+                    type="button"
+                    className={`board-plugin-chip ${quietFocus ? "is-focus-on" : ""}`}
+                    onClick={() => setQuietFocus((v) => !v)}
+                    title={tr(
+                      "安静专注模式：收起超过 1 天的远期日程",
+                      "Quiet focus: hide events more than 1 day away",
+                    )}
+                  >
+                    {quietFocus
+                      ? clock.getHours() < 12
+                        ? tr("早间专注", "Morning focus")
+                        : clock.getHours() < 18
+                          ? tr("午后专注", "Afternoon focus")
+                          : tr("晚间专注", "Evening focus")
+                      : tr("专注视图", "Focus")}
+                  </button>
                   {hasPlugin("meal-plan") && (
                     <button
                       type="button"
@@ -1511,7 +1529,17 @@ export function Board({
                         </span>
                       </div>
                     ))}
-                    {upcomingEvents.map((item) => {
+                    {upcomingEvents
+                      .filter((item) => {
+                        if (!quietFocus || isSelectedUpcomingDay) return true;
+                        const dueKey = item.due_at ? item.due_at.slice(0, 10) : "";
+                        if (!dueKey) return true;
+                        const tomorrow = parseDateKey(todayKey);
+                        tomorrow.setDate(tomorrow.getDate() + 1);
+                        const tomorrowKey = dateKey(tomorrow);
+                        return dueKey <= tomorrowKey;
+                      })
+                      .map((item) => {
                       const meta = eventMeta(item, todayKey, locale);
                       const isHighlighted =
                         isSelectedUpcomingDay && meta.dayKey === selectedDay;

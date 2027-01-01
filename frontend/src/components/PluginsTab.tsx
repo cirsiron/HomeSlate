@@ -3,6 +3,7 @@ import type { FormEvent } from "react";
 import { api } from "../api";
 import { useLocale } from "../i18n";
 import type {
+  EmailIntakeConfig,
   IcsFeed,
   KidChoresState,
   MealDayEntry,
@@ -44,6 +45,11 @@ export function PluginsTab({
   const [feedColor, setFeedColor] = useState(FEED_COLORS[0]);
   const [icsBusy, setIcsBusy] = useState(false);
 
+  // email-intake config state
+  const [emailCfg, setEmailCfg] = useState<EmailIntakeConfig | null>(null);
+  const [emailPass, setEmailPass] = useState("");
+  const [emailBusy, setEmailBusy] = useState(false);
+
   const loadConfigData = useCallback(async (pluginId: string) => {
     try {
       if (pluginId === "meal-plan") {
@@ -54,6 +60,9 @@ export function PluginsTab({
       } else if (pluginId === "ics-import") {
         const res = await api.getIcsImport();
         setFeeds(res.feeds);
+      } else if (pluginId === "email-intake") {
+        setEmailCfg(await api.getEmailIntake());
+        setEmailPass("");
       }
     } catch {
       notify(tr("读取插件配置失败", "Failed to load plugin config"));
@@ -478,6 +487,117 @@ export function PluginsTab({
                     </div>
                   )}
                 </div>
+              )}
+
+              {openConfig === "email-intake" && plugin.id === "email-intake" && emailCfg && (
+                <form
+                  className="adm-plugin-config"
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    setEmailBusy(true);
+                    try {
+                      const saved = await api.saveEmailIntake({
+                        imap_host: emailCfg.imap_host,
+                        imap_port: emailCfg.imap_port,
+                        username: emailCfg.username,
+                        password: emailPass || undefined,
+                        folder: emailCfg.folder,
+                        sender_filter: emailCfg.sender_filter,
+                      });
+                      setEmailCfg(saved);
+                      setEmailPass("");
+                      notify(tr("已保存只读邮箱配置", "Saved read-only IMAP settings"));
+                    } catch (err) {
+                      notify(err instanceof Error ? err.message : tr("保存失败", "Failed"));
+                    } finally {
+                      setEmailBusy(false);
+                    }
+                  }}
+                >
+                  <p className="adm-plugin-note">
+                    {tr(
+                      "严格只读（IMAP readonly=True）：不会修改已读状态、不会发信，解析结果一律先入「待确认」收件箱。",
+                      "Strictly read-only (IMAP readonly=True): never sends mail or alters flags; extracts route to Review Inbox.",
+                    )}
+                  </p>
+                  <div className="adm-email-grid">
+                    <input
+                      className="adm-input adm-input-sm"
+                      placeholder="imap.example.com"
+                      value={emailCfg.imap_host}
+                      onChange={(e) => setEmailCfg({ ...emailCfg, imap_host: e.target.value })}
+                    />
+                    <input
+                      type="number"
+                      className="adm-input adm-input-sm adm-tabular"
+                      placeholder="993"
+                      value={emailCfg.imap_port}
+                      onChange={(e) =>
+                        setEmailCfg({ ...emailCfg, imap_port: Number(e.target.value) || 993 })
+                      }
+                    />
+                    <input
+                      className="adm-input adm-input-sm"
+                      placeholder={tr("邮箱账号", "Username")}
+                      value={emailCfg.username}
+                      onChange={(e) => setEmailCfg({ ...emailCfg, username: e.target.value })}
+                    />
+                    <input
+                      type="password"
+                      className="adm-input adm-input-sm"
+                      placeholder={
+                        emailCfg.has_password
+                          ? tr("已保存授权码（留空不改）", "Saved (leave blank to keep)")
+                          : tr("授权码 / App Password", "App Password")
+                      }
+                      value={emailPass}
+                      onChange={(e) => setEmailPass(e.target.value)}
+                    />
+                    <input
+                      className="adm-input adm-input-sm"
+                      placeholder={tr("文件夹（默认 INBOX）", "Folder (INBOX)")}
+                      value={emailCfg.folder}
+                      onChange={(e) => setEmailCfg({ ...emailCfg, folder: e.target.value })}
+                    />
+                    <input
+                      className="adm-input adm-input-sm"
+                      placeholder={tr("发件人过滤（如 school.edu）", "Sender filter (optional)")}
+                      value={emailCfg.sender_filter}
+                      onChange={(e) => setEmailCfg({ ...emailCfg, sender_filter: e.target.value })}
+                    />
+                  </div>
+                  <div className="adm-plugin-config-foot">
+                    <button
+                      type="button"
+                      className="adm-btn-soft adm-btn-sm"
+                      disabled={emailBusy}
+                      onClick={async () => {
+                        setEmailBusy(true);
+                        try {
+                          const res = await api.syncEmailIntake();
+                          setEmailCfg(res);
+                          await onChanged();
+                          notify(
+                            tr(
+                              `已拉取 ${res.fetched} 封，送审 ${res.queued} 条`,
+                              `Fetched ${res.fetched}, queued ${res.queued} for review`,
+                            ),
+                          );
+                        } catch (err) {
+                          notify(err instanceof Error ? err.message : tr("同步失败", "Sync failed"));
+                        } finally {
+                          setEmailBusy(false);
+                        }
+                      }}
+                    >
+                      <RefreshIcon size={13} className={emailBusy ? "adm-spin" : ""} />
+                      {tr("立即拉取未读", "Sync unseen")}
+                    </button>
+                    <button type="submit" className="adm-btn-sage adm-btn-sm" disabled={emailBusy}>
+                      {tr("保存邮箱配置", "Save IMAP")}
+                    </button>
+                  </div>
+                </form>
               )}
             </section>
           );

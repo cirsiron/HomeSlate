@@ -24,6 +24,7 @@ import type {
   PendingAction,
   PluginManifest,
   PluginsState,
+  QuietHoursState,
   RecurrenceType,
   RoutineTemplate,
   WeatherSnapshot,
@@ -626,6 +627,8 @@ export function Admin({
   const [weather, setWeather] = useState<WeatherSnapshot | null>(null);
   const [briefingPreview, setBriefingPreview] = useState<BriefingPreview | null>(null);
   const [pluginsState, setPluginsState] = useState<PluginsState | null>(null);
+  const [quietHours, setQuietHours] = useState<QuietHoursState | null>(null);
+  const [quietBusy, setQuietBusy] = useState(false);
   const [album, setAlbum] = useState<AlbumSettings | null>(null);
   const [albumInterval, setAlbumInterval] = useState(10);
   const [albumBusy, setAlbumBusy] = useState(false);
@@ -811,6 +814,14 @@ export function Admin({
     }
   }, []);
 
+  const loadQuietHours = useCallback(async () => {
+    try {
+      setQuietHours(await api.getQuietHours());
+    } catch {
+      setQuietHours(null);
+    }
+  }, []);
+
   const refreshAll = useCallback(() => {
     void loadItems();
     void loadPending();
@@ -821,6 +832,7 @@ export function Admin({
     void loadTemplates();
     void loadBriefingPreview();
     void loadPlugins();
+    void loadQuietHours();
   }, [
     loadAlbum,
     loadBriefingPreview,
@@ -829,6 +841,7 @@ export function Admin({
     loadLogs,
     loadPending,
     loadPlugins,
+    loadQuietHours,
     loadTemplates,
     loadWeather,
   ]);
@@ -2561,16 +2574,156 @@ export function Admin({
                 </div>
 
                 <div>
-                  <p className="adm-ics-label">手机系统日历只读订阅（.ics）</p>
+                  <p className="adm-ics-label">{tr("手机快捷投递页（扫码 / PWA 分享直达）", "Mobile Quick Drop (/drop & Share Target)")}</p>
+                  <div className="adm-ics-box">
+                    <code>{`${window.location.origin}${window.location.pathname.includes("#") ? "#/drop" : "/drop"}`}</code>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(`${window.location.origin}/drop`);
+                        notify(tr("已复制快捷投递地址", "Copied Quick Drop URL"));
+                      }}
+                    >
+                      <CopyIcon size={13} />
+                      <span>{tr("复制", "Copy")}</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <p className="adm-ics-label">{tr("手机系统日历只读订阅（.ics）", "Read-only calendar feed (.ics)")}</p>
                   <div className="adm-ics-box">
                     <code>{icsUrl}</code>
                     <button type="button" onClick={copyIcsUrl}>
                       <CopyIcon size={13} />
-                      <span>复制</span>
+                      <span>{tr("复制", "Copy")}</span>
                     </button>
                   </div>
                 </div>
               </section>
+
+              {quietHours && (
+                <section className="adm-card adm-quiet-card">
+                  <div className="adm-card-head">
+                    <div className="adm-card-title">
+                      <VolumeIcon size={16} className="adm-sage-icon" />
+                      <h3>{tr("免打扰与播报节制", "Quiet Hours & TTS Cap")}</h3>
+                    </div>
+                    <span
+                      className={`adm-status-chip ${quietHours.is_quiet_now ? "is-amber" : "is-sage"}`}
+                    >
+                      {quietHours.is_quiet_now
+                        ? tr("免打扰生效中", "Quiet active")
+                        : tr("正常播报时段", "Active")}
+                    </span>
+                  </div>
+                  <div className="adm-quiet-grid">
+                    <label className="adm-check-inline">
+                      <input
+                        type="checkbox"
+                        checked={quietHours.quiet_enabled}
+                        onChange={(e) =>
+                          setQuietHours({ ...quietHours, quiet_enabled: e.target.checked })
+                        }
+                      />
+                      <span>{tr("夜间免打扰", "Night quiet hours")}</span>
+                    </label>
+                    <div className="adm-quiet-range">
+                      <input
+                        type="time"
+                        className="adm-input adm-input-sm adm-tabular"
+                        value={quietHours.quiet_start}
+                        onChange={(e) =>
+                          setQuietHours({ ...quietHours, quiet_start: e.target.value })
+                        }
+                      />
+                      <span>–</span>
+                      <input
+                        type="time"
+                        className="adm-input adm-input-sm adm-tabular"
+                        value={quietHours.quiet_end}
+                        onChange={(e) =>
+                          setQuietHours({ ...quietHours, quiet_end: e.target.value })
+                        }
+                      />
+                    </div>
+
+                    <label className="adm-check-inline">
+                      <input
+                        type="checkbox"
+                        checked={quietHours.nap_enabled}
+                        onChange={(e) =>
+                          setQuietHours({ ...quietHours, nap_enabled: e.target.checked })
+                        }
+                      />
+                      <span>{tr("午休免打扰", "Nap quiet window")}</span>
+                    </label>
+                    <div className="adm-quiet-range">
+                      <input
+                        type="time"
+                        className="adm-input adm-input-sm adm-tabular"
+                        value={quietHours.nap_start}
+                        onChange={(e) =>
+                          setQuietHours({ ...quietHours, nap_start: e.target.value })
+                        }
+                      />
+                      <span>–</span>
+                      <input
+                        type="time"
+                        className="adm-input adm-input-sm adm-tabular"
+                        value={quietHours.nap_end}
+                        onChange={(e) =>
+                          setQuietHours({ ...quietHours, nap_end: e.target.value })
+                        }
+                      />
+                    </div>
+
+                    <label className="adm-quiet-cap">
+                      <span>{tr("每小时主动播报上限", "Max TTS reminders / hour")}</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={30}
+                        className="adm-input adm-input-sm adm-tabular"
+                        value={quietHours.max_tts_per_hour}
+                        onChange={(e) =>
+                          setQuietHours({
+                            ...quietHours,
+                            max_tts_per_hour: Number(e.target.value) || 4,
+                          })
+                        }
+                      />
+                    </label>
+                  </div>
+                  <div className="adm-plugin-config-foot">
+                    <span className="adm-plugin-note">
+                      {tr(
+                        `过去 1 小时已播报 ${quietHours.tts_sent_last_hour} 次 · iOS 快捷指令可 POST 至 /api/ingest`,
+                        `${quietHours.tts_sent_last_hour} TTS sent in last hour · iOS Shortcuts can POST to /api/ingest`,
+                      )}
+                    </span>
+                    <button
+                      type="button"
+                      className="adm-btn-sage adm-btn-sm"
+                      disabled={quietBusy}
+                      onClick={async () => {
+                        setQuietBusy(true);
+                        try {
+                          const saved = await api.updateQuietHours(quietHours);
+                          setQuietHours(saved);
+                          notify(tr("已保存免打扰设置", "Quiet hours saved"));
+                        } catch (err) {
+                          setError(err instanceof Error ? err.message : tr("保存失败", "Failed"));
+                        } finally {
+                          setQuietBusy(false);
+                        }
+                      }}
+                    >
+                      {tr("保存策略", "Save")}
+                    </button>
+                  </div>
+                </section>
+              )}
             </div>
           </div>
         )}

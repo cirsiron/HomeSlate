@@ -336,3 +336,30 @@ export interface HouseholdTemplates {
   is_custom: boolean;
 }
 
+export interface QuietHoursState {
+  quiet_enabled: boolean;
+  quiet_start: string;
+  quiet_end: string;
+  nap_enabled: boolean;
+  nap_start: string;
+  nap_end: string;
+  max_tts_per_hour: number;
+  daypart_focus_default: boolean;
+  is_quiet_now: boolean;
+  quiet_reason: string | null;
+  tts_sent_last_hour: number;
+}
+
+export interface EmailIntakeConfig {
+  enabled: boolean;
+  imap_host: string;
+  imap_port: number;
+  username: string;
+  has_password: boolean;
+  folder: string;
+  sender_filter: string;
+  last_sync_at: string | null;
+  last_count: number;
+  last_error: string | null;
+}
+

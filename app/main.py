@@ -12,7 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api import items, pending, plugins, system, voice
+from app.api import items, p1, pending, plugins, system, voice
 from app.config import BASE_DIR, Settings, get_settings
 from app.container import build_services
 from app.services.scheduler import create_scheduler
@@ -90,6 +90,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_headers=["*"],
     )
     app.include_router(items.router)
+    app.include_router(p1.router)
     app.include_router(pending.router)
     app.include_router(voice.router)
     app.include_router(system.router)

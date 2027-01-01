@@ -2,8 +2,9 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "./api";
 import { Admin } from "./components/Admin";
 import { Board } from "./components/Board";
+import { QuickDrop } from "./components/QuickDrop";
 import { DownloadIcon, XIcon } from "./components/Icons";
-import { IS_DEMO, isAdminRoute } from "./demo/config";
+import { dropHref, IS_DEMO, isAdminRoute, isDropRoute } from "./demo/config";
 import { getDemoPreset, resetDemoState } from "./demo/mockApi";
 import {
   hasStoredLocaleOverride,
@@ -52,6 +53,7 @@ function shouldSuppressInstallPrompt(): boolean {
 export default function App() {
   const { tr, setLocale } = useLocale();
   const [admin, setAdmin] = useState(isAdminRoute);
+  const [drop, setDrop] = useState(isDropRoute);
   const [theme, setTheme] = useState<Theme>(() => resolveTheme(readStoredTheme()));
   const [demoPillOpen, setDemoPillOpen] = useState(IS_DEMO);
   const [demoPreset, setDemoPreset] = useState<"china" | "global">(() =>
@@ -79,7 +81,10 @@ export default function App() {
   }, [setLocale]);
 
   useEffect(() => {
-    const onNav = () => setAdmin(isAdminRoute());
+    const onNav = () => {
+      setAdmin(isAdminRoute());
+      setDrop(isDropRoute());
+    };
     window.addEventListener("popstate", onNav);
     window.addEventListener("hashchange", onNav);
     return () => {
@@ -294,6 +299,9 @@ export default function App() {
         >
           {tr("重置", "Reset")}
         </button>
+        <a className="demo-action-btn" href={dropHref()}>
+          {tr("快捷投递", "Drop")}
+        </a>
         <a
           className="demo-action-btn demo-repo-link"
           href="https://github.com/cirsiron/HomeSlate"
@@ -323,7 +331,12 @@ export default function App() {
     )
   ) : null;
 
-  return admin ? (
+  return drop ? (
+    <div className={IS_DEMO && demoPillOpen ? "demo-page-wrap" : undefined}>
+      {demoBadge}
+      <QuickDrop theme={theme} onToggleTheme={toggleTheme} />
+    </div>
+  ) : admin ? (
     <div className={IS_DEMO && demoPillOpen ? "demo-page-wrap" : undefined}>
       {demoBadge}
       <Admin theme={theme} onToggleTheme={toggleTheme} />

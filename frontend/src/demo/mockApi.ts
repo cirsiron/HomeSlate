@@ -23,6 +23,8 @@ import type {
   PluginManifest,
   PluginPreset,
   PluginsState,
+  QuietHoursState,
+  EmailIntakeConfig,
   SolarTermInfo,
   UndoResponse,
   WeatherSnapshot,
@@ -50,6 +52,8 @@ interface DemoState {
   albumInterval: number;
   albumPhotos: AlbumPhoto[];
   pending: PendingAction[];
+  quietHours?: QuietHoursState;
+  emailIntake?: EmailIntakeConfig;
   undoStack: Record<string, DemoUndoRecord>;
 }
 
@@ -1439,6 +1443,28 @@ export const demoApi = {
     if (!clean) {
       return { intent: "noop", message: "请输入文字或选择图片", item: null, candidates: [] };
     }
+    const parcelMatch = /(取件码|提货码|取货码|菜鸟驿站|丰巢|兔喜|快递柜)[^\w]{0,6}([A-Za-z0-9](?:[A-Za-z0-9-]{2,14}[A-Za-z0-9]))/.exec(clean);
+    if (!image && parcelMatch) {
+      const code = parcelMatch[2].toUpperCase();
+      const station = clean.includes("丰巢") ? "丰巢快递柜" : clean.includes("菜鸟") ? "菜鸟驿站" : "驿站";
+      const item = await demoApi.createItem({
+        type: "list",
+        title: `取件码 ${code} · ${station}`,
+        due_at: null,
+        recurrence_type: "none",
+        is_lunar: false,
+        countdown_mode: "down",
+        remind_before_days: 0,
+        keep_active_on_complete: false,
+        source_raw: clean,
+      });
+      return {
+        intent: "parcel_created",
+        message: `已识别并上屏：${item.title}`,
+        item,
+        candidates: [],
+      };
+    }
     const isList = /^(买|采购|buy\s)/i.test(clean);
     const isCountdown = /(生日|纪念日|birthday|anniversary)/i.test(clean);
     const now = new Date();
@@ -1712,5 +1738,71 @@ export const demoApi = {
 
   uploadImageUrl(filename: string): string {
     return `./${encodeURIComponent(filename)}`;
+  },
+
+  async getQuietHours(): Promise<QuietHoursState> {
+    const state = loadState();
+    return (
+      state.quietHours || {
+        quiet_enabled: true,
+        quiet_start: "22:00",
+        quiet_end: "07:30",
+        nap_enabled: false,
+        nap_start: "13:00",
+        nap_end: "14:30",
+        max_tts_per_hour: 4,
+        daypart_focus_default: false,
+        is_quiet_now: false,
+        quiet_reason: null,
+        tts_sent_last_hour: 0,
+      }
+    );
+  },
+
+  async updateQuietHours(payload: Partial<QuietHoursState>): Promise<QuietHoursState> {
+    const state = loadState();
+    const current = await demoApi.getQuietHours();
+    state.quietHours = { ...current, ...payload };
+    saveState(state);
+    return state.quietHours;
+  },
+
+  async getEmailIntake(): Promise<EmailIntakeConfig> {
+    const state = loadState();
+    return (
+      state.emailIntake || {
+        enabled: state.enabledPlugins.includes("email-intake"),
+        imap_host: "",
+        imap_port: 993,
+        username: "",
+        has_password: false,
+        folder: "INBOX",
+        sender_filter: "",
+        last_sync_at: null,
+        last_count: 0,
+        last_error: null,
+      }
+    );
+  },
+
+  async saveEmailIntake(payload: Partial<EmailIntakeConfig> & { password?: string }): Promise<EmailIntakeConfig> {
+    const state = loadState();
+    const current = await demoApi.getEmailIntake();
+    state.emailIntake = {
+      ...current,
+      imap_host: payload.imap_host ?? current.imap_host,
+      imap_port: payload.imap_port ?? current.imap_port,
+      username: payload.username ?? current.username,
+      has_password: Boolean(payload.password) || current.has_password,
+      folder: payload.folder ?? current.folder,
+      sender_filter: payload.sender_filter ?? current.sender_filter,
+    };
+    saveState(state);
+    return state.emailIntake;
+  },
+
+  async syncEmailIntake(): Promise<EmailIntakeConfig & { ok: boolean; fetched: number; queued: number }> {
+    const current = await demoApi.getEmailIntake();
+    return { ...current, ok: true, fetched: 0, queued: 0 };
   },
 };

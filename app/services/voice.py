@@ -16,6 +16,7 @@ from app.domain.lunar_dates import day_calendar_meta, next_holiday_info, upcomin
 from app.schemas import CompletionSource, IngestResponse, ItemCreate, VoiceAction
 from app.services.items import ItemService
 from app.services.llm import LLMService
+from app.services.parcel_parser import parse_parcel_code
 from app.services.review_gate import assess_review_gate
 from app.services.songloft import SongloftClient
 from app.services.weather import WeatherService
@@ -85,12 +86,14 @@ class VoiceService:
         songloft: SongloftClient,
         settings: Settings,
         weather: WeatherService | None = None,
+        plugins: Any | None = None,
     ) -> None:
         self.items = items
         self.llm = llm
         self.songloft = songloft
         self.settings = settings
         self.weather = weather
+        self.plugins = plugins
         self.deduplicator = MessageDeduplicator()
 
     def extract_messages(self, payload: dict[str, Any]) -> list[VoiceMessage]:
@@ -297,6 +300,37 @@ class VoiceService:
     ) -> IngestResponse:
         now = now_local()
         active_rows, active_context = self._active_context()
+        raw = text.strip()
+        image_name = image_path.name if image_path is not None else None
+        if image_path is None and raw:
+            parcel_enabled = self.plugins is None or self.plugins.is_enabled("parcel-codes")
+            if parcel_enabled:
+                parcel = parse_parcel_code(raw)
+                if parcel is not None:
+                    existing_same = [
+                        r for r in active_rows if parcel.code in str(r.get("title") or "")
+                    ]
+                    if existing_same:
+                        return IngestResponse(
+                            intent="noop",
+                            message=f"取件码 {parcel.code} 已在看板清单中，无需重复添加",
+                            item=self.items.to_schema(existing_same[0]),
+                        )
+                    created = self.items.create_item(
+                        ItemCreate(
+                            type="list",
+                            title=parcel.title,
+                            source_raw=raw,
+                        ),
+                        undo_scope="h5",
+                        source_raw=raw,
+                        source_channel=source,
+                    )
+                    return IngestResponse(
+                        intent="parcel_created",
+                        message=f"已识别并上屏：{parcel.title}",
+                        item=self.items.to_schema(created),
+                    )
         action = await self._resolve_action(
             text,
             active_rows,

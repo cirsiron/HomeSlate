@@ -9,6 +9,7 @@ import type {
   CompleteResponse,
   CompletionLog,
   CompletionSource,
+  EmailIntakeConfig,
   HealthResponse,
   HouseholdTemplates,
   IcsFeed,
@@ -21,6 +22,7 @@ import type {
   PendingApproveResponse,
   PluginManifest,
   PluginsState,
+  QuietHoursState,
   UndoResponse,
   WeatherSnapshot,
   WebhookListResponse,
@@ -329,6 +331,36 @@ const realApi = {
 
   uploadImageUrl(filename: string): string {
     return `/api/uploads/${encodeURIComponent(filename)}`;
+  },
+
+  getQuietHours(): Promise<QuietHoursState> {
+    return request<QuietHoursState>("/api/quiet-hours");
+  },
+
+  updateQuietHours(payload: Partial<QuietHoursState>): Promise<QuietHoursState> {
+    return request<QuietHoursState>("/api/quiet-hours", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  getEmailIntake(): Promise<EmailIntakeConfig> {
+    return request<EmailIntakeConfig>("/api/plugins/email-intake");
+  },
+
+  saveEmailIntake(
+    payload: Partial<EmailIntakeConfig> & { password?: string },
+  ): Promise<EmailIntakeConfig> {
+    return request<EmailIntakeConfig>("/api/plugins/email-intake", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  syncEmailIntake(): Promise<EmailIntakeConfig & { ok: boolean; fetched: number; queued: number }> {
+    return request("/api/plugins/email-intake/sync", { method: "POST" });
   },
 };
 

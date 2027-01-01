@@ -47,11 +47,32 @@
       "purpose": "any"
     }
   ],
+  "share_target": {
+    "action": "/drop",
+    "method": "GET",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url"
+    }
+  },
   "shortcuts": [
     {
       "name": "家庭看板",
       "short_name": "看板",
       "url": "/",
+      "icons": [
+        {
+          "src": "/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "快捷投递",
+      "short_name": "投递",
+      "url": "/drop",
       "icons": [
         {
           "src": "/icons/icon-192.png",

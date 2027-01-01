@@ -6414,3 +6414,308 @@ a {
   background: var(--panel-strong);
 }
 
+/* ======================== P1: Quick Drop (/drop), Quiet Hours & Email Intake ======================== */
+.drop-shell {
+  min-height: 100dvh;
+  background: var(--bg);
+  color: var(--ink);
+  display: flex;
+  flex-direction: column;
+  padding: 16px;
+}
+
+.drop-header {
+  max-width: 560px;
+  width: 100%;
+  margin: 0 auto 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.drop-header-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.drop-main {
+  max-width: 560px;
+  width: 100%;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-bottom: 32px;
+}
+
+.drop-hero {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.drop-mark {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  background: var(--terracotta);
+  color: #fff;
+  font-weight: 800;
+  font-size: 16px;
+  display: grid;
+  place-items: center;
+}
+
+.drop-hero h1 {
+  margin: 0;
+  font-size: 24px;
+  letter-spacing: -0.02em;
+}
+
+.drop-hero p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.5;
+  max-width: 420px;
+}
+
+.drop-card {
+  background: var(--panel);
+  border-radius: 22px;
+  padding: 18px;
+  box-shadow: var(--card-shadow);
+  border: 1px solid var(--card-border);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.drop-textarea {
+  width: 100%;
+  border: 1px solid var(--line-strong);
+  border-radius: 16px;
+  padding: 14px;
+  font-family: var(--font);
+  font-size: 16px;
+  line-height: 1.5;
+  background: var(--panel-strong);
+  color: var(--ink);
+  resize: vertical;
+  min-height: 128px;
+  outline: none;
+}
+
+.drop-textarea:focus {
+  border-color: var(--accent);
+  background: var(--panel);
+}
+
+.drop-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.drop-chip {
+  border: 1px solid var(--line-strong);
+  background: var(--panel-strong);
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.drop-chip:hover {
+  color: var(--ink);
+  border-color: var(--terracotta);
+}
+
+.drop-preview {
+  position: relative;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+}
+
+.drop-preview img {
+  display: block;
+  width: 100%;
+  max-height: 220px;
+  object-fit: contain;
+}
+
+.drop-preview-remove {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 0;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.drop-actions {
+  display: grid;
+  grid-template-columns: 1fr 1.2fr;
+  gap: 10px;
+}
+
+@media (max-width: 480px) {
+  .drop-actions {
+    grid-template-columns: 1fr;
+  }
+}
+
+.drop-btn-attach {
+  border: 1px solid var(--line-strong);
+  background: var(--panel-strong);
+  color: var(--ink);
+  border-radius: 14px;
+  padding: 13px 16px;
+  font-size: 15px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  cursor: pointer;
+}
+
+.drop-btn-submit {
+  border: 0;
+  background: var(--terracotta);
+  color: #ffffff;
+  border-radius: 14px;
+  padding: 13px 16px;
+  font-size: 15px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  cursor: pointer;
+}
+
+.drop-btn-submit:disabled {
+  opacity: 0.65;
+}
+
+.drop-feedback {
+  border-radius: 16px;
+  padding: 14px 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 14px;
+}
+
+.drop-feedback.is-ok {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.drop-feedback.is-review {
+  background: var(--terracotta-soft);
+  color: var(--terracotta-text);
+}
+
+.drop-feedback.is-error {
+  background: rgba(220, 38, 38, 0.1);
+  color: #b91c1c;
+}
+
+.drop-feedback-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.drop-feedback-copy span {
+  font-size: 12px;
+  opacity: 0.9;
+}
+
+.drop-feedback-link {
+  flex: none;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--panel);
+  color: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+/* Quiet Hours card & Email IMAP grid */
+.adm-quiet-card {
+  grid-column: 1 / -1;
+}
+
+.adm-quiet-grid {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px 16px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.adm-quiet-range {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 280px;
+}
+
+.adm-quiet-cap {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.adm-quiet-cap input {
+  width: 84px;
+}
+
+.adm-email-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+@media (max-width: 640px) {
+  .adm-quiet-grid,
+  .adm-email-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.adm-plugin-note {
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.board-plugin-chip.is-focus-on {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: var(--accent-border);
+}
+
