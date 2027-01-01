@@ -856,6 +856,19 @@ function buildGlobalItems(): BoardItem[] {
   ];
 }
 
+export function getDemoPreset(): "china" | "global" {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const state = JSON.parse(raw) as DemoState;
+      return isGlobalActive(state) ? "global" : "china";
+    }
+  } catch {
+    // ignore
+  }
+  return "china";
+}
+
 export function resetDemoState(preset: "china" | "global" = "china") {
   const initial = buildInitialState();
   if (preset === "global") {

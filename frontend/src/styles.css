@@ -1304,7 +1304,7 @@ a {
 
 .board-viewport {
   height: 100dvh;
-  width: 100vw;
+  width: 100%;
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -1464,6 +1464,7 @@ a {
 }
 
 .board-col {
+  min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -2791,7 +2792,8 @@ a {
   .board-viewport {
     height: auto;
     min-height: 100dvh;
-    overflow: visible;
+    overflow-x: clip;
+    overflow-y: visible;
   }
 
   .board-frame {
@@ -2800,7 +2802,7 @@ a {
   }
 
   .board-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .countdowns-panel {
@@ -2808,10 +2810,16 @@ a {
   }
 
   .schedule-panel {
-    min-height: 240px;
+    flex: none;
+    min-height: 0;
+  }
+
+  .today-list {
+    overflow-y: visible;
   }
 
   .moments-panel {
+    flex: none;
     min-height: 260px;
   }
 
@@ -2820,7 +2828,7 @@ a {
   }
 
   .admin-top-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -2829,10 +2837,65 @@ a {
     padding: 12px;
   }
 
+  .highlight-banner {
+    align-items: flex-start;
+    gap: 10px;
+    padding: 9px 12px;
+  }
+
+  .highlight-banner p {
+    white-space: normal;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+
+  .hero-weather {
+    flex: 1;
+    flex-wrap: wrap;
+    row-gap: 2px;
+    column-gap: 6px;
+  }
+
+  .hero-controls {
+    align-self: flex-start;
+  }
+
+  .card-heading-group {
+    flex-wrap: wrap;
+    align-items: center;
+    row-gap: 4px;
+  }
+
+  .card-heading > span,
+  .card-count {
+    white-space: nowrap;
+  }
+
+  .today-row {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+
+  .today-row-main {
+    min-width: min(200px, 100%);
+  }
+
+  .hero-day {
+    padding-top: 15px;
+    padding-bottom: 6px;
+  }
+
+  .hero-day-badge {
+    top: 2px;
+    right: 2px;
+    font-size: 8px;
+    padding: 1px 3px;
+  }
+
   .checklist-grid,
   .countdowns-grid,
   .countdown-modal-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .moments-overlay {
@@ -2843,6 +2906,28 @@ a {
   .moments-controls {
     width: 100%;
     justify-content: space-between;
+    flex-wrap: wrap;
+  }
+
+  .moments-pills {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
+  .adm-tabs {
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .adm-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .demo-floating-bar {
+    gap: 6px;
+    padding: 6px 10px;
+    font-size: 11px;
   }
 }
 
@@ -2952,6 +3037,7 @@ a {
 
 .adm-shell {
   min-height: 100dvh;
+  overflow-x: clip;
   background: var(--bg);
   color: var(--ink);
   transition: background-color 0.3s ease, color 0.3s ease;
@@ -5842,6 +5928,8 @@ a {
 /* Interactive GitHub Pages demo top strip (zero overlap with board controls) */
 .demo-page-wrap {
   min-height: 100vh;
+  max-width: 100%;
+  overflow-x: clip;
 }
 
 .demo-floating-bar {

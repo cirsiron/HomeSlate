@@ -4,7 +4,7 @@ import { Admin } from "./components/Admin";
 import { Board } from "./components/Board";
 import { DownloadIcon, XIcon } from "./components/Icons";
 import { IS_DEMO, isAdminRoute } from "./demo/config";
-import { resetDemoState } from "./demo/mockApi";
+import { getDemoPreset, resetDemoState } from "./demo/mockApi";
 import {
   hasStoredLocaleOverride,
   normalizeLocale,
@@ -54,7 +54,9 @@ export default function App() {
   const [admin, setAdmin] = useState(isAdminRoute);
   const [theme, setTheme] = useState<Theme>(() => resolveTheme(readStoredTheme()));
   const [demoPillOpen, setDemoPillOpen] = useState(IS_DEMO);
-  const [demoPreset, setDemoPreset] = useState<"china" | "global">("china");
+  const [demoPreset, setDemoPreset] = useState<"china" | "global">(() =>
+    IS_DEMO ? getDemoPreset() : "china",
+  );
   const [updateReady, setUpdateReady] = useState(false);
   const [waitingWorker, setWaitingWorker] = useState<ServiceWorker | null>(null);
   const [installPrompt, setInstallPrompt] = useState<
