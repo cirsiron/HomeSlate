@@ -68,6 +68,10 @@ class Settings(BaseSettings):
     weather_refresh_minutes: int = 45
     weather_active_start_hour: int = 7
     weather_active_end_hour: int = 23
+    weather_alert_enabled: bool = True
+    weather_alert_drop_c: int = 6
+    weather_alert_start_hour: int = 6
+    weather_alert_end_hour: int = 12
 
 
 @lru_cache

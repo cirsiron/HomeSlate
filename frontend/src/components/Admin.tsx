@@ -1628,6 +1628,11 @@ export function Admin({
                     <span>
                       活跃时段：{weather.active_window}（每 {weather.refresh_minutes} 分钟）
                     </span>
+                    {weather.alert_window && (
+                      <span>
+                        早间关怀：{weather.alert_window}（降温 ≥ {weather.alert_drop_c ?? 6}°C 或雨雪）
+                      </span>
+                    )}
                     {weather.credits_remaining !== null && (
                       <span>UAPI 剩余积分：{weather.credits_remaining}</span>
                     )}
