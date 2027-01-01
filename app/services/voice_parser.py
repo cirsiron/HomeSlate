@@ -12,13 +12,18 @@ from app.domain.recurrence import next_occurrence_date
 from app.schemas import NewItemSchema, VoiceAction
 from app.time_utils import local_date
 
-TriggerHint = Literal["create", "complete", "delete", "undo"]
+TriggerHint = Literal["create", "complete", "delete", "undo", "query"]
 
 TRIGGER_PREFIXES: tuple[tuple[TriggerHint, str], ...] = (
     ("undo", "小黑板撤销上一条"),
     ("undo", "小黑板撤销"),
     ("undo", "看板撤销上一条"),
     ("undo", "看板撤销"),
+    ("query", "小黑板查一下"),
+    ("query", "看板查一下"),
+    ("query", "小黑板问一下"),
+    ("query", "看板问一下"),
+    ("query", "家里查一下"),
     ("delete", "小黑板取消"),
     ("delete", "小黑板删除"),
     ("delete", "小黑板删掉"),
@@ -35,6 +40,35 @@ TRIGGER_PREFIXES: tuple[tuple[TriggerHint, str], ...] = (
     ("create", "看板记一下"),
     ("create", "家里记一下"),
 )
+
+QUERY_QUESTION_WORDS = (
+    "吗",
+    "没",
+    "了吗",
+    "了没",
+    "几次",
+    "多少次",
+    "什么事",
+    "啥事",
+    "什么安排",
+    "哪些事",
+    "几件事",
+    "带伞",
+    "下雨",
+    "降温",
+    "冷不冷",
+    "热不热",
+    "天气",
+    "放假",
+    "调休",
+    "上不上班",
+    "节假日",
+    "节气",
+)
+QUERY_WEATHER_WORDS = ("伞", "下雨", "降雨", "冷不冷", "热不热", "降温", "天气", "温度", "穿衣")
+QUERY_HOLIDAY_WORDS = ("放假", "调休", "上不上班", "上班吗", "节假日", "假期", "下个节", "节气")
+QUERY_AGENDA_WORDS = ("还有什么事", "有什么事", "今天安排", "今天待办", "有什么安排", "哪些事", "几件事", "啥安排", "啥事")
+QUERY_PREFIXES = ("小黑板", "看板", "家里")
 
 DELETE_WORDS = ("取消", "删除", "删掉", "不再提醒", "别再提醒", "不要了", "停掉")
 COMPLETE_WORDS = ("完成了", "完成", "搞定", "做完", "划掉")
@@ -78,6 +112,14 @@ def extract_trigger(text: str) -> TriggerMatch | None:
         content = raw[index + len(prefix) :]
         content = content.lstrip(" \t，。,.!?！？:：-")
         return TriggerMatch(hint=hint, content=content.strip(), raw=raw)
+    # 兼容自然口语提问，例如“看板降压药吃了吗”、“看板今天喂了几次奶”
+    for prefix in QUERY_PREFIXES:
+        index = raw.find(prefix)
+        if index < 0:
+            continue
+        content = raw[index + len(prefix) :].lstrip(" \t，。,.!?！？:：-")
+        if content and any(word in content for word in QUERY_QUESTION_WORDS):
+            return TriggerMatch(hint="query", content=content.strip(), raw=raw)
     return None
 
 
@@ -566,6 +608,50 @@ def _parse_create(content: str, now: datetime) -> VoiceAction | None:
     )
 
 
+def _clean_query_target(text: str) -> str:
+    value = re.sub(r"[，。,.!?！？、：:；;\s]+", "", text)
+    value = re.sub(
+        r"(?:今天|今日|刚才|已经|一共|总共|到底|请问|帮我|查一下|问一下|看看|有没有|是不是|是不是已经|了几次|了多少次|几次|多少次)",
+        "",
+        value,
+    )
+    value = re.sub(
+        r"(?:吃了没|吃了吗|吃过没|吃过了吗|喂了没|喂了吗|喝了没|喝了吗|做了没|做了吗|完成没|完成了吗|搞定没|搞定了吗|浇了没|浇了吗|了吗|了没|没|吗)$",
+        "",
+        value,
+    )
+    return value.strip()
+
+
+def _parse_query(content: str) -> VoiceAction:
+    cleaned = content.strip()
+    if any(word in cleaned for word in QUERY_WEATHER_WORDS):
+        return VoiceAction(
+            intent="query",
+            query_kind="weather",
+            tts_reply="正在查询天气",
+        )
+    if any(word in cleaned for word in QUERY_HOLIDAY_WORDS):
+        return VoiceAction(
+            intent="query",
+            query_kind="next_holiday",
+            tts_reply="正在查询节假日",
+        )
+    if any(word in cleaned for word in QUERY_AGENDA_WORDS):
+        return VoiceAction(
+            intent="query",
+            query_kind="today_agenda",
+            tts_reply="正在查询今日安排",
+        )
+    target = _clean_query_target(cleaned)
+    return VoiceAction(
+        intent="query",
+        query_kind="item_status",
+        query_target=target or cleaned,
+        tts_reply="正在查询记录",
+    )
+
+
 def deterministic_parse(
     text: str,
     active_items: list[dict[str, Any]],
@@ -577,6 +663,8 @@ def deterministic_parse(
     if trigger is None:
         if not allow_no_trigger:
             return None
+        if any(word in text for word in QUERY_QUESTION_WORDS):
+            return _parse_query(text)
         ongoing = any(word in text for word in DELETE_WORDS)
         done = any(word in text for word in COMPLETE_WORDS)
         if ongoing or done:
@@ -593,6 +681,9 @@ def deterministic_parse(
 
     if trigger.hint == "undo":
         return VoiceAction(intent="undo", tts_reply="已撤销上一条")
+
+    if trigger.hint == "query":
+        return _parse_query(trigger.content)
 
     if trigger.hint in ("complete", "delete"):
         intent: Literal["complete_once", "delete_rule"] = (

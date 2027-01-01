@@ -51,6 +51,17 @@ async def get_weather(services: AppServices = Depends(get_services)) -> WeatherR
     return WeatherResponse(**services.weather.get_snapshot())
 
 
+@router.get("/briefing/preview")
+async def preview_morning_briefing(
+    services: AppServices = Depends(get_services),
+) -> dict[str, object]:
+    return {
+        "enabled": services.settings.morning_briefing_enabled,
+        "time": f"{services.settings.morning_briefing_hour:02d}:{services.settings.morning_briefing_minute:02d}",
+        "text": services.scheduler_service.build_morning_briefing_text(),
+    }
+
+
 @router.get("/songloft/webhooks", response_model=WebhookListResponse)
 async def list_songloft_webhooks(
     services: AppServices = Depends(get_services),

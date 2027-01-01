@@ -6,7 +6,7 @@ from typing import Any
 
 from app.config import Settings
 from app.domain.countdown import annotate_countdown
-from app.domain.lunar_dates import solar_to_lunar
+from app.domain.lunar_dates import day_calendar_meta, solar_to_lunar, upcoming_solar_term
 from app.domain.recurrence import next_due_datetime
 from app.repository import ItemRepository
 from app.schemas import (
@@ -16,9 +16,11 @@ from app.schemas import (
     CompletionLogOut,
     CompletionLogUpdate,
     CompletionSource,
+    DayCalendarInfo,
     ItemCreate,
     ItemOut,
     ItemUpdate,
+    SolarTermInfo,
 )
 from app.services.events import EventBroker
 from app.services.undo import UndoEntry, UndoService
@@ -469,6 +471,12 @@ class ItemService:
             [item for item in items if item.type == "list"],
             key=lambda item: item.created_at,
         )
+        calendar_days = [
+            DayCalendarInfo(**day_calendar_meta(window_start + timedelta(days=offset)))
+            for offset in range(7)
+        ]
+        term_raw = upcoming_solar_term(today)
+        next_solar_term = SolarTermInfo(**term_raw) if term_raw else None
         return BoardResponse(
             now=iso_datetime(now) or "",
             window_start=window_start.isoformat(),
@@ -479,6 +487,8 @@ class ItemService:
             events=events,
             lists=lists,
             completed_today=completed_today,
+            calendar_days=calendar_days,
+            next_solar_term=next_solar_term,
         )
 
     def to_schema(

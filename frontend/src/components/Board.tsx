@@ -913,9 +913,19 @@ export function Board({
   ).padStart(2, "0")}`;
   const todayDateObj = parseDateKey(todayKey);
   const lunarText = lunarDateLabel(todayDateObj);
+  const termText = board.next_solar_term
+    ? board.next_solar_term.days_away === 0
+      ? board.next_solar_term.name
+      : board.next_solar_term.days_away <= 7
+        ? `${board.next_solar_term.days_away}天后${board.next_solar_term.name}`
+        : ""
+    : "";
   const dateLine = `${formatDate(todayKey)} ${weekdayLabel(todayDateObj)}${
     lunarText ? ` · ${lunarText}` : ""
-  }`;
+  }${termText ? ` · ${termText}` : ""}`;
+  const calendarMetaMap = new Map(
+    (board.calendar_days ?? []).map((entry) => [entry.date, entry]),
+  );
   const isDaytime = clock.getHours() >= 6 && clock.getHours() < 18;
   const greeting = greetingForHour(clock.getHours());
 
@@ -1116,6 +1126,7 @@ export function Board({
                   const isToday = key === todayKey;
                   const isSelected = selectedDay === key;
                   const hasEvent = scheduledDays.has(key);
+                  const dayMeta = calendarMetaMap.get(key);
                   return (
                     <button
                       type="button"
@@ -1128,9 +1139,20 @@ export function Board({
                       }
                       aria-pressed={isSelected}
                       aria-label={`${formatDate(key)} ${weekdayLabel(day)}${
+                        dayMeta?.holiday_name ? `，${dayMeta.holiday_name}` : ""
+                      }${dayMeta?.badge === "班" ? "调休上班" : dayMeta?.badge === "休" ? "放假" : ""}${
                         hasEvent ? "，有安排" : ""
                       }`}
                     >
+                      {dayMeta?.badge && (
+                        <span
+                          className={`hero-day-badge ${
+                            dayMeta.badge === "班" ? "is-work" : "is-rest"
+                          }`}
+                        >
+                          {dayMeta.badge}
+                        </span>
+                      )}
                       <span className="hero-day-week">{weekdayLabel(day)}</span>
                       <strong className="hero-day-num">{day.getDate()}</strong>
                       <i className="hero-day-dot" aria-hidden="true" />

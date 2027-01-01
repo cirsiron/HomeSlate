@@ -51,6 +51,7 @@ class Settings(BaseSettings):
     health_check_hour: int = 9
     health_alert_webhook: str | None = None
 
+    morning_briefing_enabled: bool = True
     morning_briefing_hour: int = 8
     morning_briefing_minute: int = 30
 

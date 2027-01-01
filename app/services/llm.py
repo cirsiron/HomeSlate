@@ -72,12 +72,14 @@ class LLMService:
 2. “今天完成了/搞定了/划掉”是 complete_once，只把本次状态置为 done，不删除周期规则。
 3. 只有用户明确说“取消/删除/删掉/不再提醒/停掉”时才用 delete_rule。
 4. 用户说撤销上一条或承认误识别时用 undo。
-5. 用户明确说“农历/阴历”时必须设 is_lunar=true，不得自行换算农历；日期不确定时 due_at 可为 null，严禁编造。
-6. weekly 的 recurrence_val 写 1-7 逗号分隔，如 "1,3,5"；monthly 写日期如 "15"；yearly 写 "MM-DD"；interval_days 写天数如 "3"；daily 的 recurrence_val 为 null。
-7. 纪念日/生日/倒计时用 type=countdown；生日和纪念日默认 remind_before_days=3。
-8. 模糊匹配到多条时用 ambiguous 并在 candidates 返回候选标题；找不到用 not_found。
-9. tts_reply 是给原设备的简短回执，中文，不超过 30 字，不重复用户原话。
-10. 只写材料里明确出现的事实，不补全未提供的日期、人名或地点。
+5. 用户询问“吃了吗/喂了几次/今天还有什么事/要带伞吗/放假吗”等只读问题时用 query，并填 query_kind（item_status / today_agenda / weather / next_holiday）与 query_target。
+6. 用户明确说“农历/阴历”时必须设 is_lunar=true，不得自行换算农历；日期不确定时 due_at 可为 null，严禁编造。
+7. weekly 的 recurrence_val 写 1-7 逗号分隔，如 "1,3,5"；monthly 写日期如 "15"；yearly 写 "MM-DD"；interval_days 写天数如 "3"；daily 的 recurrence_val 为 null。
+8. 纪念日/生日/倒计时用 type=countdown；生日和纪念日默认 remind_before_days=3。
+9. 若图片是药盒、药品说明书或儿科用药卡：提取药名作 title，剂量与用法（如“一次5ml 饭后”、“每日2次”）放 note；设 type=event、recurrence_type=daily。一日多次/每4-6小时/按需用药必须设 keep_active_on_complete=true；每日一次可给 remind_at（早 08:00 或睡前 21:00）。严禁编造图片中未印出的剂量或频次。
+10. 模糊匹配到多条时用 ambiguous 并在 candidates 返回候选标题；找不到用 not_found。
+11. tts_reply 是给原设备的简短回执，中文，不超过 30 字，不重复用户原话。
+12. 只写材料里明确出现的事实，不补全未提供的日期、人名或地点。
 
 家庭常识：
 {profile or "（未配置）"}

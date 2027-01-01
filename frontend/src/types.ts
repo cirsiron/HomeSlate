@@ -49,6 +49,20 @@ export interface BoardItem {
   last_completed_at: string | null;
 }
 
+export interface DayCalendarInfo {
+  date: string;
+  holiday_name: string | null;
+  is_workday_override: boolean | null;
+  badge: "休" | "班" | null;
+  solar_term: string | null;
+}
+
+export interface SolarTermInfo {
+  name: string;
+  date: string;
+  days_away: number;
+}
+
 export interface BoardResponse {
   now: string;
   window_start: string;
@@ -59,6 +73,14 @@ export interface BoardResponse {
   events: BoardItem[];
   lists: BoardItem[];
   completed_today: CompletionLog[];
+  calendar_days?: DayCalendarInfo[];
+  next_solar_term?: SolarTermInfo | null;
+}
+
+export interface BriefingPreview {
+  enabled: boolean;
+  time: string;
+  text: string;
 }
 
 export interface AlbumPhoto {

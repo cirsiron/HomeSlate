@@ -3,6 +3,7 @@ import type {
   AlbumSettings,
   BoardItem,
   BoardResponse,
+  BriefingPreview,
   CompleteResponse,
   CompletionLog,
   CompletionSource,
@@ -140,6 +141,10 @@ export const api = {
 
   getWeather(): Promise<WeatherSnapshot> {
     return request<WeatherSnapshot>("/api/weather");
+  },
+
+  getBriefingPreview(): Promise<BriefingPreview> {
+    return request<BriefingPreview>("/api/briefing/preview");
   },
 
   listSongloftWebhooks(): Promise<WebhookListResponse> {
