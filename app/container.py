@@ -56,7 +56,7 @@ def build_services(
     items = ItemService(repository, broker, undo, settings)
     llm = LLMService(settings)
     songloft = SongloftClient(settings)
-    voice = VoiceService(items, llm, songloft, settings)
+    voice = VoiceService(items, llm, songloft, settings, weather=weather)
     scheduler_service = SchedulerService(
         repository=repository,
         broker=broker,

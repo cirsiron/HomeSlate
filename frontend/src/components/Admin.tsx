@@ -7,6 +7,7 @@ import type { Theme } from "../theme";
 import type {
   AlbumSettings,
   BoardItem,
+  BriefingPreview,
   CompletionLog,
   CountdownMode,
   HealthResponse,
@@ -583,6 +584,7 @@ export function Admin({
 
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [weather, setWeather] = useState<WeatherSnapshot | null>(null);
+  const [briefingPreview, setBriefingPreview] = useState<BriefingPreview | null>(null);
   const [album, setAlbum] = useState<AlbumSettings | null>(null);
   const [albumInterval, setAlbumInterval] = useState(10);
   const [albumBusy, setAlbumBusy] = useState(false);
@@ -744,6 +746,14 @@ export function Admin({
     }
   }, []);
 
+  const loadBriefingPreview = useCallback(async () => {
+    try {
+      setBriefingPreview(await api.getBriefingPreview());
+    } catch {
+      setBriefingPreview(null);
+    }
+  }, []);
+
   const refreshAll = useCallback(() => {
     void loadItems();
     void loadHealth();
@@ -751,7 +761,8 @@ export function Admin({
     void loadAlbum();
     void loadLogs();
     void loadTemplates();
-  }, [loadAlbum, loadHealth, loadItems, loadLogs, loadTemplates, loadWeather]);
+    void loadBriefingPreview();
+  }, [loadAlbum, loadBriefingPreview, loadHealth, loadItems, loadLogs, loadTemplates, loadWeather]);
 
   useLiveSync(refreshAll);
 
@@ -820,7 +831,9 @@ export function Admin({
           `已解析并上屏：${result.item.title}`,
           `归类为「${typeLabel(result.item.type)}」${
             result.item.is_recurring ? ` · ${recurrenceLabel(result.item)}` : ""
-          }${result.item.is_lunar ? " · 农历" : ""}`,
+          }${result.item.is_lunar ? " · 农历" : ""}${
+            result.item.keep_active_on_complete ? " · 多次计次" : ""
+          }`,
         );
         await loadItems();
         await loadHealth();
@@ -1470,7 +1483,7 @@ export function Admin({
                       onClick={() => aiFileInputRef.current?.click()}
                     >
                       <PaperclipIcon size={14} />
-                      <span>上传通知/预约单截图</span>
+                      <span>上传通知 / 药盒截图</span>
                     </button>
 
                     <button
@@ -2184,6 +2197,10 @@ export function Admin({
                         <strong className="is-blue">撤销：</strong>
                         <span>看板撤销上一条</span>
                       </div>
+                      <div>
+                        <strong className="is-amber">查询：</strong>
+                        <span>看板降压药吃了吗 / 要带伞吗</span>
+                      </div>
                     </div>
                   </div>
 
@@ -2268,6 +2285,11 @@ export function Admin({
                     {weather.fetched_at && (
                       <span>
                         上次同步：{formatDate(weather.fetched_at)} {formatTime(weather.fetched_at)}
+                      </span>
+                    )}
+                    {briefingPreview && (
+                      <span>
+                        晨间播报（{briefingPreview.time}{briefingPreview.enabled ? "" : " · 已关"}）：{briefingPreview.text}
                       </span>
                     )}
                     <span>定位不准可在 .env 设 WEATHER_CITY / WEATHER_ADCODE</span>

@@ -15,6 +15,7 @@ from apscheduler.triggers.interval import IntervalTrigger
 from app.config import Settings
 from app.database import Database
 from app.domain.countdown import annotate_countdown
+from app.domain.lunar_dates import day_calendar_meta, upcoming_solar_term
 from app.domain.recurrence import rollover_fields
 from app.repository import ItemRepository
 from app.services.events import EventBroker
@@ -205,6 +206,104 @@ class SchedulerService:
             return {"updated": False, "reason": "unconfigured"}
         return await self.weather.refresh_if_due(now)
 
+    def build_morning_briefing_text(self, now: datetime | None = None) -> str:
+        current = now or now_local()
+        today = local_date(current)
+        parts: list[str] = ["早上好"]
+
+        meta = day_calendar_meta(today)
+        if meta.get("badge") == "班":
+            parts.append(f"今天{meta.get('holiday_name') or '调休'}上班")
+        elif meta.get("badge") == "休" and meta.get("holiday_name"):
+            parts.append(f"今天{meta['holiday_name']}")
+        term = upcoming_solar_term(today)
+        if term and term.get("days_away") == 0:
+            parts.append(f"今天{term['name']}")
+
+        if self.weather is not None:
+            snap = self.weather.get_snapshot(current)
+            if snap.get("available"):
+                alert = snap.get("morning_alert")
+                cond = str(snap.get("weather") or "")
+                t_min = snap.get("temp_min")
+                t_max = snap.get("temp_max")
+                if alert and alert.get("kinds"):
+                    kinds = alert["kinds"]
+                    drop_c = alert.get("drop_c")
+                    if "cooling" in kinds and drop_c is not None and any(k in kinds for k in ("rain", "snow")):
+                        parts.append(f"降温{drop_c}度有{alert.get('condition') or '雨'}，添衣带伞")
+                    elif "cooling" in kinds and drop_c is not None:
+                        parts.append(f"降温{drop_c}度，记得添衣")
+                    elif "snow" in kinds:
+                        parts.append(f"有{alert.get('condition') or '雪'}，注意防滑")
+                    elif "rain" in kinds:
+                        parts.append(f"有{alert.get('condition') or '雨'}，记得带伞")
+                elif cond and t_min is not None and t_max is not None:
+                    parts.append(f"{cond}{int(round(t_min))}到{int(round(t_max))}度")
+
+        rows = self.repository.list_items(status="active")
+        today_str = today.isoformat()
+        today_events = [
+            row
+            for row in rows
+            if row.get("type") == "event"
+            and row.get("due_at")
+            and str(row["due_at"])[:10] == today_str
+        ]
+        today_events.sort(key=lambda r: str(r.get("due_at") or ""))
+        if today_events:
+            first = today_events[0]
+            due_str = str(first.get("due_at") or "")
+            hhmm = due_str[11:16].replace(":", "点") if len(due_str) >= 16 else ""
+            if len(today_events) == 1:
+                parts.append(f"今天{hhmm}{first.get('title')}")
+            else:
+                parts.append(f"今天{len(today_events)}件事，先是{hhmm}{first.get('title')}")
+        else:
+            for row in rows:
+                if row.get("type") == "countdown":
+                    annotated = annotate_countdown(row, current)
+                    if annotated.get("alert_active") and annotated.get("countdown_text"):
+                        parts.append(f"{row.get('title')}{annotated['countdown_text']}")
+                        break
+
+        return "，".join(parts)[:60]
+
+    def _briefing_already_sent(self, today_str: str) -> bool:
+        with self.database.connection() as conn:
+            row = conn.execute(
+                "SELECT value FROM app_settings WHERE key = 'morning_briefing_last_date'"
+            ).fetchone()
+        return bool(row and row["value"] == today_str)
+
+    def _mark_briefing_sent(self, today_str: str) -> None:
+        with self.database.connection() as conn:
+            conn.execute(
+                """
+                INSERT INTO app_settings(key, value) VALUES ('morning_briefing_last_date', ?)
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value
+                """,
+                (today_str,),
+            )
+
+    async def send_morning_briefing(
+        self, now: datetime | None = None, *, force: bool = False
+    ) -> dict[str, Any]:
+        current = now or now_local()
+        if not self.settings.morning_briefing_enabled and not force:
+            return {"sent": False, "reason": "disabled"}
+        today_str = local_date(current).isoformat()
+        if not force and self._briefing_already_sent(today_str):
+            return {"sent": False, "reason": "already_sent"}
+        if not self.songloft.configured:
+            return {"sent": False, "reason": "songloft_unconfigured"}
+        text = self.build_morning_briefing_text(current)
+        ok = await self.songloft.send_tts(text)
+        if ok:
+            self._mark_briefing_sent(today_str)
+            return {"sent": True, "text": text}
+        return {"sent": False, "reason": "tts_failed", "text": text}
+
     async def _send_alert(self, message: str) -> None:
         url = self.settings.health_alert_webhook
         if not url:
@@ -266,5 +365,17 @@ def create_scheduler(service: SchedulerService, settings: Settings) -> AsyncIOSc
         misfire_grace_time=900,
         **common,
     )
+    if settings.morning_briefing_enabled:
+        scheduler.add_job(
+            service.send_morning_briefing,
+            CronTrigger(
+                hour=settings.morning_briefing_hour,
+                minute=settings.morning_briefing_minute,
+                timezone=settings.timezone,
+            ),
+            id="morning_briefing",
+            misfire_grace_time=900,
+            **common,
+        )
     return scheduler
 

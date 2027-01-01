@@ -257,6 +257,20 @@ class CompletionLogUpdate(BaseModel):
         return cleaned or None
 
 
+class DayCalendarInfo(BaseModel):
+    date: str
+    holiday_name: str | None = None
+    is_workday_override: bool | None = None
+    badge: Literal["休", "班"] | None = None
+    solar_term: str | None = None
+
+
+class SolarTermInfo(BaseModel):
+    name: str
+    date: str
+    days_away: int
+
+
 class BoardResponse(BaseModel):
     now: str
     window_start: str
@@ -267,6 +281,8 @@ class BoardResponse(BaseModel):
     events: list[ItemOut]
     lists: list[ItemOut]
     completed_today: list[CompletionLogOut] = Field(default_factory=list)
+    calendar_days: list[DayCalendarInfo] = Field(default_factory=list)
+    next_solar_term: SolarTermInfo | None = None
 
 
 class AlbumPhoto(BaseModel):
@@ -315,18 +331,36 @@ class NewItemSchema(BaseModel):
     is_lunar: bool = Field(False, description="用户明确提到农历/阴历时为 true")
     countdown_mode: Literal["down", "up"] = "down"
     remind_before_days: int = Field(0, description="提前几天提醒，纪念日默认可给 3")
+    keep_active_on_complete: bool = Field(
+        False,
+        description="一天多次记录（如喂奶、一日多次用药/按需退烧药）时为 true，完成后保留在看板",
+    )
+    note: Optional[str] = Field(
+        None,
+        description="可选简短剂量或说明，如 一次5ml、饭后1片（将自动合入标题以便一眼看清）",
+    )
 
 
 class VoiceAction(BaseModel):
     intent: Literal[
-        "create", "complete_once", "delete_rule", "undo", "ambiguous", "not_found"
+        "create",
+        "complete_once",
+        "delete_rule",
+        "undo",
+        "query",
+        "ambiguous",
+        "not_found",
     ]
     new_item: Optional[NewItemSchema] = None
     target_item_id: Optional[str] = None
+    query_kind: Optional[
+        Literal["item_status", "today_agenda", "weather", "next_holiday"]
+    ] = None
+    query_target: Optional[str] = None
     candidates: list[str] = Field(
         default_factory=list, description="模糊匹配到多条时返回候选标题"
     )
-    tts_reply: str = Field(..., max_length=30)
+    tts_reply: str = Field(..., max_length=60)
 
 
 class IngestRequest(BaseModel):

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import threading
 import time
 from dataclasses import dataclass
@@ -11,10 +12,12 @@ from typing import Any
 from pydantic import ValidationError
 
 from app.config import Settings
+from app.domain.lunar_dates import day_calendar_meta, next_holiday_info, upcoming_solar_term
 from app.schemas import CompletionSource, IngestResponse, ItemCreate, VoiceAction
 from app.services.items import ItemService
 from app.services.llm import LLMService
 from app.services.songloft import SongloftClient
+from app.services.weather import WeatherService
 from app.services.voice_parser import (
     DELETE_WORDS,
     clip_tts,
@@ -22,7 +25,7 @@ from app.services.voice_parser import (
     extract_trigger,
     match_target_items,
 )
-from app.time_utils import iso_datetime, local_date, now_local
+from app.time_utils import iso_datetime, local_date, now_local, parse_datetime
 
 logger = logging.getLogger(__name__)
 
@@ -80,11 +83,13 @@ class VoiceService:
         llm: LLMService,
         songloft: SongloftClient,
         settings: Settings,
+        weather: WeatherService | None = None,
     ) -> None:
         self.items = items
         self.llm = llm
         self.songloft = songloft
         self.settings = settings
+        self.weather = weather
         self.deduplicator = MessageDeduplicator()
 
     def extract_messages(self, payload: dict[str, Any]) -> list[VoiceMessage]:
@@ -224,6 +229,9 @@ class VoiceService:
             return action
         if trigger.hint == "undo":
             return VoiceAction(intent="undo", tts_reply="已撤销上一条")
+        if trigger.hint == "query":
+            fallback = deterministic_parse(text, active_rows, now)
+            return fallback or action
         if trigger.hint == "create" and action.intent != "create":
             fallback = deterministic_parse(text, active_rows, now)
             return fallback or VoiceAction(intent="ambiguous", tts_reply="请说记什么")
@@ -358,6 +366,14 @@ class VoiceService:
             )
             return ExecutionResult(response=response, reply="已撤销上一条")
 
+        if action.intent == "query":
+            answer = self._answer_query(action, raw_text, active_rows)
+            reply = clip_tts(answer, limit=50)
+            return ExecutionResult(
+                response=IngestResponse(intent="query", message=reply),
+                reply=reply,
+            )
+
         if action.intent == "create":
             if action.new_item is None:
                 message = action.tts_reply or "没听清要记什么"
@@ -366,8 +382,13 @@ class VoiceService:
                     reply=message,
                 )
             try:
+                raw_new = action.new_item.model_dump()
+                note = (raw_new.pop("note", None) or "").strip()
+                if note and note not in raw_new["title"]:
+                    combined = f"{raw_new['title']}（{note}）"
+                    raw_new["title"] = combined[:180]
                 payload = ItemCreate(
-                    **action.new_item.model_dump(),
+                    **raw_new,
                     source_raw=raw_text,
                 )
                 record = self.items.create_item(
@@ -384,7 +405,10 @@ class VoiceService:
                     ),
                     reply="事项信息不完整，请补一句",
                 )
-            reply = clip_tts(action.tts_reply or f"已记下{record['title']}")
+            suffix = "，已开启多次计次" if record.get("keep_active_on_complete") else ""
+            reply = clip_tts(
+                action.tts_reply or f"已记下{record['title']}{suffix}", limit=40
+            )
             return ExecutionResult(
                 response=IngestResponse(
                     intent="create",
@@ -485,4 +509,111 @@ class VoiceService:
             ),
             reply=message,
         )
+
+    def _answer_query(
+        self,
+        action: VoiceAction,
+        raw_text: str,
+        active_rows: list[dict[str, Any]],
+    ) -> str:
+        now = now_local()
+        today = local_date(now)
+        kind = action.query_kind or "item_status"
+
+        if kind == "weather":
+            if self.weather is None:
+                return "还没开启天气服务"
+            snap = self.weather.get_snapshot(now)
+            if not snap.get("available"):
+                return "暂时还没有天气缓存"
+            alert = snap.get("morning_alert")
+            if alert and alert.get("title"):
+                return str(alert["title"])
+            cond = str(snap.get("weather") or "天气未知")
+            t_min = snap.get("temp_min")
+            t_max = snap.get("temp_max")
+            if t_min is not None and t_max is not None:
+                base = f"今天{cond}，{int(round(t_min))}到{int(round(t_max))}度"
+            else:
+                temp = snap.get("temperature")
+                base = f"当前{cond}，{int(round(temp))}度" if temp is not None else f"当前{cond}"
+            if any(w in cond for w in ("雨", "雪")):
+                return f"{base}，记得带伞"
+            return base
+
+        if kind == "next_holiday":
+            meta = day_calendar_meta(today)
+            parts: list[str] = []
+            if meta.get("badge") == "班":
+                parts.append(f"今天是{meta.get('holiday_name') or '法定'}调休上班")
+            elif meta.get("badge") == "休":
+                parts.append(f"今天是{meta.get('holiday_name') or '法定节假日'}休息")
+            term = upcoming_solar_term(today)
+            if term and term.get("days_away") == 0:
+                parts.append(f"今天{term['name']}")
+            elif term and int(term["days_away"]) <= 7:
+                parts.append(f"{term['days_away']}天后{term['name']}")
+            next_h = next_holiday_info(today) if meta.get("badge") != "休" else None
+            if next_h and int(next_h["days_away"]) > 0:
+                parts.append(f"距{next_h['name']}还有{next_h['days_away']}天")
+            return "，".join(parts) if parts else "近期没有法定节假日"
+
+        if kind == "today_agenda":
+            board = self.items.board()
+            today_events = [
+                e for e in board.events if e.due_at and e.due_at[:10] == today.isoformat()
+            ]
+            if not today_events:
+                if board.completed_today:
+                    return f"今天待办已全部完成，共记录了{len(board.completed_today)}项"
+                return "今天没有待办安排"
+            first = today_events[0]
+            hhmm = first.due_at[11:16] if first.due_at and len(first.due_at) >= 16 else ""
+            time_part = f"{hhmm.replace(':', '点')}" if hhmm else ""
+            return f"今天还有{len(today_events)}件事，下一件{time_part}{first.title}"
+
+        # item_status: 同时查今日留痕与活跃事项，避免单次完成后的项查不到
+        phrase = action.query_target or raw_text
+        today_logs = self.items.list_logs(target_date=today)
+        all_items = self.items.repository.list_items(include_done=True, include_archived=False)
+        matched_items = match_target_items(phrase, all_items)
+        matched_logs = [
+            log for log in today_logs if phrase and (phrase in log.item_title or log.item_title in phrase)
+        ]
+
+        if not matched_items and not matched_logs:
+            # 模糊兜底：去掉空格标点后再查
+            norm_phrase = re.sub(r"\s+", "", phrase)
+            matched_logs = [
+                log
+                for log in today_logs
+                if norm_phrase
+                and (norm_phrase in log.item_title or log.item_title in norm_phrase)
+            ]
+
+        if matched_items:
+            target = matched_items[0]
+            item_id = str(target["id"])
+            title = str(target["title"])
+            item_logs = [log for log in today_logs if log.item_id == item_id]
+            if bool(target.get("keep_active_on_complete")):
+                if item_logs:
+                    latest = item_logs[0]
+                    hhmm = latest.completed_at[11:16] if len(latest.completed_at) >= 16 else ""
+                    return f"{title}今天已记{len(item_logs)}次，上次{hhmm}"
+                return f"{title}今天还没记录"
+            if item_logs:
+                latest = item_logs[0]
+                hhmm = latest.completed_at[11:16] if len(latest.completed_at) >= 16 else ""
+                return f"{title}今天{hhmm}已完成"
+            return f"{title}今天还没完成"
+
+        if matched_logs:
+            latest = matched_logs[0]
+            hhmm = latest.completed_at[11:16] if len(latest.completed_at) >= 16 else ""
+            if len(matched_logs) > 1:
+                return f"{latest.item_title}今天已记{len(matched_logs)}次，上次{hhmm}"
+            return f"{latest.item_title}今天{hhmm}已完成"
+
+        return f"没找到{phrase}的记录"
 
