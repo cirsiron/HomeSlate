@@ -283,6 +283,11 @@ class BoardResponse(BaseModel):
     completed_today: list[CompletionLogOut] = Field(default_factory=list)
     calendar_days: list[DayCalendarInfo] = Field(default_factory=list)
     next_solar_term: SolarTermInfo | None = None
+    enabled_plugins: list[str] = Field(default_factory=list)
+    today_meal: str | None = None
+    meal_plan: list[dict[str, str]] = Field(default_factory=list)
+    kid_chores: dict | None = None
+    external_events: list[dict] = Field(default_factory=list)
 
 
 class AlbumPhoto(BaseModel):

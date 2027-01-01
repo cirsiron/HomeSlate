@@ -36,6 +36,7 @@ class SchedulerService:
         songloft: SongloftClient,
         settings: Settings,
         weather: WeatherService | None = None,
+        plugins: Any | None = None,
     ) -> None:
         self.repository = repository
         self.broker = broker
@@ -43,6 +44,7 @@ class SchedulerService:
         self.songloft = songloft
         self.settings = settings
         self.weather = weather
+        self.plugins = plugins
 
     async def run_daily_rotation(self, now: datetime | None = None) -> dict[str, int]:
         now = now or now_local()
@@ -202,6 +204,8 @@ class SchedulerService:
         return {"healthy": healthy, "detail": detail}
 
     async def refresh_weather(self, now: datetime | None = None) -> dict[str, Any]:
+        if self.plugins is not None and not self.plugins.is_enabled("weather"):
+            return {"updated": False, "reason": "plugin_disabled"}
         if self.weather is None:
             return {"updated": False, "reason": "unconfigured"}
         return await self.weather.refresh_if_due(now)
@@ -304,6 +308,8 @@ class SchedulerService:
         self, now: datetime | None = None, *, force: bool = False
     ) -> dict[str, Any]:
         current = now or now_local()
+        if self.plugins is not None and not self.plugins.is_enabled("morning-briefing"):
+            return {"sent": False, "reason": "plugin_disabled"}
         if not self.settings.morning_briefing_enabled and not force:
             return {"sent": False, "reason": "disabled"}
         today_str = local_date(current).isoformat()

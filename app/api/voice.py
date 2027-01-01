@@ -23,6 +23,14 @@ async def xiaoai_webhook(
     background_tasks: BackgroundTasks,
     services: AppServices = Depends(get_services),
 ) -> dict[str, Any]:
+    if not services.plugins.is_enabled("voice-xiaoai"):
+        return {
+            "ok": True,
+            "accepted": 0,
+            "ignored": 0,
+            "duplicates": 0,
+            "reason": "plugin_disabled",
+        }
     accepted, ignored, duplicates = services.voice.accept_payload(payload)
     for message in accepted:
         background_tasks.add_task(services.voice.process_message, message)

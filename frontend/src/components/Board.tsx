@@ -742,6 +742,8 @@ export function Board({
   const [forcePhotoMode, setForcePhotoMode] = useState(false);
   const [countdownOpen, setCountdownOpen] = useState(false);
   const [logsOpen, setLogsOpen] = useState(false);
+  const [mealOpen, setMealOpen] = useState(false);
+  const [choresOpen, setChoresOpen] = useState(false);
   const [album, setAlbum] = useState<AlbumSettings | null>(null);
   const [weather, setWeather] = useState<WeatherSnapshot | null>(null);
   const toastTimerRef = useRef<number | undefined>(undefined);
@@ -904,8 +906,19 @@ export function Board({
     [board, hiddenHighlights],
   );
 
+  const enabledSet = useMemo(
+    () => new Set(board?.enabled_plugins ?? []),
+    [board],
+  );
+  const hasPlugin = (id: string) =>
+    !board?.enabled_plugins || board.enabled_plugins.length === 0
+      ? id !== "meal-plan" && id !== "kid-chores" && id !== "ics-import"
+      : enabledSet.has(id);
+
   const visibleWeatherAlert =
-    weather?.morning_alert && !hiddenHighlights.has(weather.morning_alert.id)
+    hasPlugin("weather") &&
+    weather?.morning_alert &&
+    !hiddenHighlights.has(weather.morning_alert.id)
       ? weather.morning_alert
       : null;
 
@@ -937,14 +950,16 @@ export function Board({
     clock.getMinutes(),
   ).padStart(2, "0")}`;
   const todayDateObj = parseDateKey(todayKey);
-  const lunarText = isEn ? "" : lunarDateLabel(todayDateObj);
-  const termText = !isEn && board.next_solar_term
-    ? board.next_solar_term.days_away === 0
-      ? board.next_solar_term.name
-      : board.next_solar_term.days_away <= 7
-        ? `${board.next_solar_term.days_away}天后${board.next_solar_term.name}`
-        : ""
-    : "";
+  const showCnCalendar = hasPlugin("calendar-cn") && !isEn;
+  const lunarText = showCnCalendar ? lunarDateLabel(todayDateObj) : "";
+  const termText =
+    showCnCalendar && board.next_solar_term
+      ? board.next_solar_term.days_away === 0
+        ? board.next_solar_term.name
+        : board.next_solar_term.days_away <= 7
+          ? `${board.next_solar_term.days_away}天后${board.next_solar_term.name}`
+          : ""
+      : "";
   const dateLine = `${formatDate(todayKey, false, locale)} ${weekdayLabel(todayDateObj, locale)}${
     lunarText ? ` · ${lunarText}` : ""
   }${termText ? ` · ${termText}` : ""}`;
@@ -956,8 +971,18 @@ export function Board({
 
   const countdownCards = board.countdowns.slice(0, 2);
   const isChecklistEmpty = board.lists.length === 0;
-  const showPhotoView = isChecklistEmpty || forcePhotoMode;
-  const completedToday = board.completed_today ?? [];
+  const showPhotoView = hasPlugin("home-moments") && (isChecklistEmpty || forcePhotoMode);
+  const completedToday = hasPlugin("care-logs") ? (board.completed_today ?? []) : [];
+  const externalEvents = hasPlugin("ics-import") ? (board.external_events ?? []) : [];
+  const externalToday = externalEvents.filter(
+    (e) => e.due_at && dateKey(new Date(e.due_at)) === todayKey,
+  );
+  const externalUpcoming = externalEvents.filter(
+    (e) => !e.due_at || dateKey(new Date(e.due_at)) !== todayKey,
+  );
+  const mealPlanWeek = hasPlugin("meal-plan") ? (board.meal_plan ?? []) : [];
+  const todayMeal = hasPlugin("meal-plan") ? board.today_meal : null;
+  const kidChores = hasPlugin("kid-chores") ? board.kid_chores : null;
   const donePreviewLimit = todayEvents.length === 0 ? 3 : 2;
   const donePreview = completedToday.slice(0, donePreviewLimit);
 
@@ -1054,9 +1079,9 @@ export function Board({
             <section className="hero-clock-card">
               <div className="hero-clock-glow" aria-hidden="true" />
 
-              {/* 顶行：实时天气（UAPI 缓存） + 低存在感控制图标 */}
+              {/* 顶行：实时天气（由 weather 插件控制） + 低存在感控制图标 */}
               <div className="hero-clock-top">
-                {weather?.available && weather.temperature !== null && weather.temperature !== undefined ? (
+                {hasPlugin("weather") && weather?.available && weather.temperature !== null && weather.temperature !== undefined ? (
                   <div
                     className="hero-weather"
                     title={[
@@ -1182,7 +1207,7 @@ export function Board({
                         hasEvent ? "，有安排" : ""
                       }`}
                     >
-                      {!isEn && dayMeta?.badge && (
+                      {showCnCalendar && dayMeta?.badge && (
                         <span
                           className={`hero-day-badge ${
                             dayMeta.badge === "班" ? "is-work" : "is-rest"
@@ -1258,7 +1283,21 @@ export function Board({
             <section className="board-card schedule-panel">
               {/* 区块 1：今日安排 */}
               <div className="card-heading">
-                <h2>{tr("今日安排", "Today")}</h2>
+                <div className="card-heading-group">
+                  <h2>{tr("今日安排", "Today")}</h2>
+                  {hasPlugin("meal-plan") && (
+                    <button
+                      type="button"
+                      className="board-plugin-chip"
+                      onClick={() => setMealOpen(true)}
+                      title={tr("点击查看本周晚餐菜单", "View weekly meal plan")}
+                    >
+                      {todayMeal
+                        ? tr(`晚餐：${todayMeal}`, `Dinner: ${todayMeal}`)
+                        : tr("本周晚餐", "Meal plan")}
+                    </button>
+                  )}
+                </div>
                 <div className="card-heading-meta">
                   <span>
                     {todayEvents.length > 0
@@ -1284,12 +1323,34 @@ export function Board({
               </div>
 
               <div className="today-list">
-                {todayEvents.length === 0 ? (
+                {todayEvents.length === 0 && externalToday.length === 0 ? (
                   <div className="schedule-empty">
                     {tr("今天没有安排，享受空闲时光", "Nothing scheduled — enjoy your day")}
                   </div>
                 ) : (
-                  todayEvents.map((item) => {
+                  <>
+                  {externalToday.map((ext) => (
+                    <div className="today-row ext-event-row" key={ext.id}>
+                      <div className="today-row-main">
+                        <span
+                          className="ext-color-dot"
+                          style={{ background: ext.color }}
+                          aria-hidden="true"
+                        />
+                        <span className="today-row-time">
+                          {ext.all_day ? tr("全天", "All day") : formatTime(ext.due_at)}
+                        </span>
+                        <span className="today-row-title">{ext.title}</span>
+                      </div>
+                      <span
+                        className="soft-tag ext-member-tag"
+                        style={{ color: ext.color, borderColor: ext.color }}
+                      >
+                        {ext.member}
+                      </span>
+                    </div>
+                  ))}
+                  {todayEvents.map((item) => {
                     const lastAt = item.last_completed_at;
                     const careSub = item.keep_active_on_complete
                       ? lastAt
@@ -1339,7 +1400,8 @@ export function Board({
                         )}
                       </LongPressRow>
                     );
-                  })
+                  })}
+                  </>
                 )}
               </div>
 
@@ -1404,17 +1466,39 @@ export function Board({
                   )}
                 </div>
 
-                {upcomingEvents.length === 0 ? (
+                {upcomingEvents.length === 0 && externalUpcoming.length === 0 ? (
                   <p className="upcoming-empty">
                     {tr("未来 7 天暂无其他安排", "Nothing else in the next 7 days")}
                   </p>
                 ) : (
                   <div className="upcoming-list">
-                    {!selectedDayHasUpcoming && (
+                    {!selectedDayHasUpcoming && externalUpcoming.length === 0 && (
                       <p className="upcoming-empty">
                         {tr("所选日期暂无安排", "No events on selected day")}
                       </p>
                     )}
+                    {externalUpcoming.map((ext) => (
+                      <div className="upcoming-row" key={ext.id}>
+                        <div className="upcoming-row-main">
+                          <span
+                            className="ext-color-dot"
+                            style={{ background: ext.color }}
+                            aria-hidden="true"
+                          />
+                          <span className="upcoming-meta">
+                            {shortWeekdayDate(ext.due_at, locale)}
+                            {!ext.all_day && ext.due_at ? ` · ${formatTime(ext.due_at)}` : ""}
+                          </span>
+                          <span className="upcoming-title">{ext.title}</span>
+                        </div>
+                        <span
+                          className="soft-tag ext-member-tag"
+                          style={{ color: ext.color, borderColor: ext.color }}
+                        >
+                          {ext.member}
+                        </span>
+                      </div>
+                    ))}
                     {upcomingEvents.map((item) => {
                       const meta = eventMeta(item, todayKey, locale);
                       const isHighlighted =
@@ -1467,9 +1551,18 @@ export function Board({
                       )}
                     </span>
                   )}
+                  {kidChores && (
+                    <button
+                      type="button"
+                      className="board-plugin-chip"
+                      onClick={() => setChoresOpen(true)}
+                    >
+                      ★ {kidChores.stars_total} · {tr("习惯打卡", "Chores")}
+                    </button>
+                  )}
                 </div>
 
-                {!isChecklistEmpty && (
+                {hasPlugin("home-moments") && !isChecklistEmpty && (
                   <button
                     type="button"
                     className="mode-pill-btn"
@@ -1497,6 +1590,10 @@ export function Board({
                   isEmptyChecklist={isChecklistEmpty}
                   onAlbumChanged={loadAlbum}
                 />
+              ) : board.lists.length === 0 ? (
+                <div className="schedule-empty">
+                  {tr("常驻清单已清空", "Checklist is clear")}
+                </div>
               ) : (
                 <div className="checklist-grid">
                   {board.lists.map((item) => {
@@ -1669,6 +1766,111 @@ export function Board({
                       )}
                     </div>
                   </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+      {/* 6. 弹窗：本周晚餐菜单（meal-plan 插件） */}
+      {mealOpen && hasPlugin("meal-plan") && (
+        <div
+          className="modal-backdrop"
+          onClick={() => setMealOpen(false)}
+          role="presentation"
+        >
+          <div
+            className="countdown-modal logs-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label={tr("本周晚餐菜单", "Weekly meal plan")}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="countdown-modal-header">
+              <h3>{tr("本周晚餐菜单", "Weekly Meal Plan")}</h3>
+              <button
+                type="button"
+                onClick={() => setMealOpen(false)}
+                aria-label={tr("关闭", "Close")}
+              >
+                <XIcon size={20} />
+              </button>
+            </div>
+            <div className="logs-modal-list">
+              {mealPlanWeek.map((entry) => (
+                <div className="logs-modal-row" key={entry.date}>
+                  <div className="logs-modal-time">
+                    <strong>{weekdayLabel(parseDateKey(entry.date), locale)}</strong>
+                    <span>{formatDate(entry.date, false, locale)}</span>
+                  </div>
+                  <div className="logs-modal-main">
+                    <strong className={entry.meal ? "" : "muted-text"}>
+                      {entry.meal || tr("待定", "TBD")}
+                    </strong>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 7. 弹窗：儿童习惯与星星激励（kid-chores 插件） */}
+      {choresOpen && kidChores && (
+        <div
+          className="modal-backdrop"
+          onClick={() => setChoresOpen(false)}
+          role="presentation"
+        >
+          <div
+            className="countdown-modal logs-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label={tr("习惯打卡", "Kid chores")}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="countdown-modal-header">
+              <div>
+                <h3>{tr("习惯打卡", "Kid Chores")}</h3>
+                <p className="logs-modal-sub">
+                  {tr(
+                    `累计星星：★ ${kidChores.stars_total}`,
+                    `Total stars: ★ ${kidChores.stars_total}`,
+                  )}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setChoresOpen(false)}
+                aria-label={tr("关闭", "Close")}
+              >
+                <XIcon size={20} />
+              </button>
+            </div>
+            {kidChores.chores.length === 0 ? (
+              <div className="logs-modal-empty">
+                {tr("可在管理后台 → 插件中心添加任务", "Add chores in Admin → Plugins")}
+              </div>
+            ) : (
+              <div className="logs-modal-list">
+                {kidChores.chores.map((chore) => (
+                  <button
+                    type="button"
+                    key={chore.id}
+                    className={`chore-modal-row ${chore.done_today ? "is-done" : ""}`}
+                    onClick={() => {
+                      void api.toggleKidChore(chore.id).then(() => loadBoard());
+                    }}
+                  >
+                    <span className="done-today-check" aria-hidden="true">
+                      {chore.done_today && <CheckIcon size={11} strokeWidth={3} />}
+                    </span>
+                    <span className="chore-modal-title">
+                      <strong>{chore.title}</strong>
+                      {chore.assignee && <small>{chore.assignee}</small>}
+                    </span>
+                    <span className="soft-tag accent">+{chore.stars} ★</span>
+                  </button>
                 ))}
               </div>
             )}
