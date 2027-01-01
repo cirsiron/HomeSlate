@@ -15,6 +15,7 @@ class UndoEntry:
     item_id: str
     snapshot: dict[str, Any] | None
     expires_at: float
+    log_id: str | None = None
 
 
 class UndoService:
@@ -32,6 +33,7 @@ class UndoService:
         kind: str,
         item_id: str,
         snapshot: dict[str, Any] | None = None,
+        log_id: str | None = None,
     ) -> str:
         token = secrets.token_urlsafe(9)
         entry = UndoEntry(
@@ -41,6 +43,7 @@ class UndoService:
             item_id=item_id,
             snapshot=snapshot,
             expires_at=time.monotonic() + self.ttl_seconds,
+            log_id=log_id,
         )
         with self._lock:
             self._purge_expired_locked()

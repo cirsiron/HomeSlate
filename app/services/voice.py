@@ -11,7 +11,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from app.config import Settings
-from app.schemas import IngestResponse, ItemCreate, VoiceAction
+from app.schemas import CompletionSource, IngestResponse, ItemCreate, VoiceAction
 from app.services.items import ItemService
 from app.services.llm import LLMService
 from app.services.songloft import SongloftClient
@@ -266,6 +266,7 @@ class VoiceService:
             raw_text=message.question,
             undo_scope=message.device_id or "voice",
             active_rows=active_rows,
+            source="voice",
         )
         reply = clip_tts(result.reply or action.tts_reply or "已处理")
         await self.songloft.send_tts(
@@ -276,7 +277,11 @@ class VoiceService:
         return ExecutionResult(response=result.response, reply=reply)
 
     async def ingest_text(
-        self, text: str, *, image_path: Path | None = None
+        self,
+        text: str,
+        *,
+        image_path: Path | None = None,
+        source: CompletionSource = "admin",
     ) -> IngestResponse:
         now = now_local()
         active_rows, active_context = self._active_context()
@@ -306,6 +311,7 @@ class VoiceService:
             raw_text=raw,
             undo_scope="h5",
             active_rows=active_rows,
+            source=source,
         )
         return result.response
 
@@ -337,6 +343,7 @@ class VoiceService:
         raw_text: str,
         undo_scope: str,
         active_rows: list[dict[str, Any]],
+        source: CompletionSource = "voice",
     ) -> ExecutionResult:
         if action.intent == "undo":
             entry = self.items.undo.pop_scope(undo_scope)
@@ -425,11 +432,26 @@ class VoiceService:
                     message, intent = f"已删除{title}的重复规则", "delete_rule"
             else:
                 completed = self.items.complete_item(
-                    str(item["id"]), undo_scope=undo_scope
+                    str(item["id"]), undo_scope=undo_scope, source=source
                 )
-                message, intent = f"已完成{title}", "complete_once"
+                if completed.item.keep_active_on_complete:
+                    ts = completed.log.completed_at if completed.log else ""
+                    hhmm = ts[11:16] if len(ts) >= 16 else ""
+                    count = completed.item.today_count
+                    message = f"已记下{hhmm}{title}，今天第{count}次"
+                else:
+                    message = f"已完成{title}"
+                intent = "complete_once"
                 updated = completed.item.model_dump()
-            reply = clip_tts(action.tts_reply or message)
+            reply = clip_tts(
+                message
+                if (
+                    target.intent == "complete_once"
+                    and updated
+                    and updated.get("keep_active_on_complete")
+                )
+                else (action.tts_reply or message)
+            )
             return ExecutionResult(
                 response=IngestResponse(
                     intent=intent,

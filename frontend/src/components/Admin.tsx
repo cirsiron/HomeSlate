@@ -7,6 +7,7 @@ import type { Theme } from "../theme";
 import type {
   AlbumSettings,
   BoardItem,
+  CompletionLog,
   CountdownMode,
   HealthResponse,
   IngestResponse,
@@ -22,6 +23,8 @@ import {
   isoToLocalInput,
   pad2,
   recurrenceLabel,
+  relativeAgoLabel,
+  sourceLabel,
   typeLabel,
 } from "../utils";
 import {
@@ -60,6 +63,7 @@ type FilterKey =
   | "list"
   | "countdown"
   | "done"
+  | "logs"
   | "archived";
 
 interface ToastState {
@@ -82,6 +86,7 @@ interface FormState {
   is_lunar: boolean;
   countdown_mode: CountdownMode;
   remind_before_days: number;
+  keep_active_on_complete: boolean;
   status: ItemStatus;
 }
 
@@ -131,6 +136,7 @@ function blankForm(): FormState {
     is_lunar: false,
     countdown_mode: "down",
     remind_before_days: 3,
+    keep_active_on_complete: false,
     status: "active",
   };
 }
@@ -172,6 +178,7 @@ function itemToForm(item: BoardItem): FormState {
     is_lunar: item.is_lunar,
     countdown_mode: item.countdown_mode,
     remind_before_days: item.remind_before_days,
+    keep_active_on_complete: Boolean(item.keep_active_on_complete),
     status: item.status,
   };
 }
@@ -195,6 +202,7 @@ function buildPayload(form: FormState): {
         is_lunar: false,
         countdown_mode: "down",
         remind_before_days: 0,
+        keep_active_on_complete: form.keep_active_on_complete,
       },
     };
   }
@@ -272,6 +280,8 @@ function buildPayload(form: FormState): {
       countdown_mode: form.type === "countdown" ? form.countdown_mode : "down",
       remind_before_days:
         form.type === "countdown" ? Number(form.remind_before_days) || 0 : 0,
+      keep_active_on_complete:
+        form.type === "countdown" ? false : form.keep_active_on_complete,
     },
   };
 }
@@ -536,6 +546,20 @@ function ItemDynamicFields({
           常驻清单项会固定展示在客厅看板右下角，长按 0.5 秒划掉；清空后自动切换居家瞬间画廊。
         </p>
       )}
+
+      {/* 一天多次看护计次开关（除纪念日外） */}
+      {value.type !== "countdown" && (
+        <label className="adm-inline-rule adm-check-row">
+          <input
+            type="checkbox"
+            checked={value.keep_active_on_complete}
+            onChange={(event) =>
+              patch({ keep_active_on_complete: event.target.checked })
+            }
+          />
+          <span>一天多次记录（完成后不消失，适合喂奶 / 用药等高频看护）</span>
+        </label>
+      )}
     </div>
   );
 }
@@ -585,6 +609,27 @@ export function Admin({
   const [editing, setEditing] = useState<BoardItem | null>(null);
   const [editForm, setEditForm] = useState<FormState>(blankForm);
   const [savingEdit, setSavingEdit] = useState(false);
+
+  // 留痕时间线与补录
+  const todayInputValue = () => {
+    const now = new Date();
+    return `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
+  };
+  const nowLocalInputValue = () => {
+    const now = new Date();
+    return `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}T${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
+  };
+  const [logsDate, setLogsDate] = useState<string>(todayInputValue);
+  const [logs, setLogs] = useState<CompletionLog[]>([]);
+  const [todayLogsCount, setTodayLogsCount] = useState(0);
+  const [logsLoading, setLogsLoading] = useState(false);
+  const [logItemId, setLogItemId] = useState("");
+  const [logTime, setLogTime] = useState<string>(nowLocalInputValue);
+  const [logNote, setLogNote] = useState("");
+  const [logBusy, setLogBusy] = useState(false);
+  const [editingLog, setEditingLog] = useState<CompletionLog | null>(null);
+  const [editLogTime, setEditLogTime] = useState("");
+  const [editLogNote, setEditLogNote] = useState("");
 
   // 错误与 Toast
   const [error, setError] = useState<string | null>(null);
@@ -658,12 +703,30 @@ export function Admin({
     }
   }, []);
 
+  const loadLogs = useCallback(async () => {
+    setLogsLoading(true);
+    try {
+      const today = todayInputValue();
+      const [selectedLogs, todayLogs] = await Promise.all([
+        api.getLogs({ date: logsDate }),
+        logsDate === today ? Promise.resolve(null) : api.getLogs({ date: today }),
+      ]);
+      setLogs(selectedLogs);
+      setTodayLogsCount(todayLogs ? todayLogs.length : selectedLogs.length);
+    } catch {
+      setLogs([]);
+    } finally {
+      setLogsLoading(false);
+    }
+  }, [logsDate]);
+
   const refreshAll = useCallback(() => {
     void loadItems();
     void loadHealth();
     void loadWeather();
     void loadAlbum();
-  }, [loadAlbum, loadHealth, loadItems, loadWeather]);
+    void loadLogs();
+  }, [loadAlbum, loadHealth, loadItems, loadLogs, loadWeather]);
 
   useLiveSync(refreshAll);
 
@@ -673,7 +736,7 @@ export function Admin({
 
   const handleManualRefresh = () => {
     setIsRefreshing(true);
-    Promise.all([loadItems(), loadHealth(), loadWeather(), loadAlbum()]).finally(
+    Promise.all([loadItems(), loadHealth(), loadWeather(), loadAlbum(), loadLogs()]).finally(
       () => {
         window.setTimeout(() => setIsRefreshing(false), 320);
         notify("已同步最新状态");
@@ -691,9 +754,10 @@ export function Admin({
       list: active.filter((i) => i.type === "list").length,
       countdown: active.filter((i) => i.type === "countdown").length,
       done: items.filter((i) => i.status === "done").length,
+      logs: todayLogsCount,
       archived: items.filter((i) => i.status === "archived").length,
     };
-  }, [items]);
+  }, [items, todayLogsCount]);
 
   const filteredItems = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
@@ -772,19 +836,109 @@ export function Admin({
   const handleCompleteOrRestore = async (item: BoardItem) => {
     try {
       if (item.status === "active") {
-        const result = await api.completeItem(item.id);
-        notify(`已完成「${item.title}」`, undefined, () => {
+        const result = await api.completeItem(item.id, "admin");
+        const msg = result.item.keep_active_on_complete
+          ? `已记下「${item.title}」· 今日第 ${result.item.today_count} 次`
+          : `已完成「${item.title}」`;
+        notify(msg, undefined, () => {
           setToast(null);
-          void api.undo(result.undo_token).then(() => loadItems());
+          void api.undo(result.undo_token).then(() => {
+            void loadItems();
+            void loadLogs();
+          });
         });
       } else {
         await api.updateItem(item.id, { status: "active" });
         notify(`已恢复「${item.title}」`);
       }
-      await loadItems();
-      await loadHealth();
+      await Promise.all([loadItems(), loadHealth(), loadLogs()]);
     } catch (err) {
       setError(err instanceof Error ? err.message : "操作失败");
+    }
+  };
+
+  const shiftLogsDate = (delta: number) => {
+    const [y, m, d] = logsDate.split("-").map(Number);
+    const next = new Date(y, (m || 1) - 1, (d || 1) + delta);
+    setLogsDate(
+      `${next.getFullYear()}-${pad2(next.getMonth() + 1)}-${pad2(next.getDate())}`,
+    );
+  };
+
+  const defaultBackfillItemId = useMemo(() => {
+    const active = items.filter((i) => i.status === "active");
+    return (
+      active.find((i) => i.keep_active_on_complete)?.id ||
+      active.find((i) => i.type === "event")?.id ||
+      active[0]?.id ||
+      ""
+    );
+  }, [items]);
+
+  const handleCreateLog = async (event: FormEvent) => {
+    event.preventDefault();
+    const targetId = logItemId || defaultBackfillItemId;
+    if (!targetId) {
+      notify("请先选择一个事项");
+      return;
+    }
+    setLogBusy(true);
+    setError(null);
+    try {
+      await api.createLog({
+        item_id: targetId,
+        completed_at: logTime || undefined,
+        source: "admin",
+        note: logNote.trim() || null,
+      });
+      setLogNote("");
+      setLogTime(nowLocalInputValue());
+      notify("已补录完成记录");
+      await Promise.all([loadLogs(), loadItems()]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "补录失败");
+    } finally {
+      setLogBusy(false);
+    }
+  };
+
+  const openEditLog = (log: CompletionLog) => {
+    setEditingLog(log);
+    setEditLogTime(isoToLocalInput(log.completed_at));
+    setEditLogNote(log.note || "");
+  };
+
+  const handleSaveEditLog = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!editingLog) return;
+    setLogBusy(true);
+    setError(null);
+    try {
+      await api.updateLog(editingLog.id, {
+        completed_at: editLogTime || undefined,
+        note: editLogNote.trim() || null,
+      });
+      setEditingLog(null);
+      notify("已更新留痕记录");
+      await Promise.all([loadLogs(), loadItems()]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "保存记录失败");
+    } finally {
+      setLogBusy(false);
+    }
+  };
+
+  const handleDeleteLog = async (log: CompletionLog) => {
+    setLogBusy(true);
+    setError(null);
+    try {
+      await api.deleteLog(log.id);
+      notify(`已撤销「${log.item_title}」的这条记录`);
+      await Promise.all([loadLogs(), loadItems()]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "撤销记录失败");
+    } finally {
+      setLogBusy(false);
     }
   };
 
@@ -1219,6 +1373,7 @@ export function Admin({
                     ["list", "清单"],
                     ["countdown", "纪念日"],
                     ["done", "已完成"],
+                    ["logs", "留痕记录"],
                     ["archived", "已归档"],
                   ] as Array<[FilterKey, string]>
                 ).map(([key, label]) => (
@@ -1236,6 +1391,163 @@ export function Admin({
                 ))}
               </div>
 
+              {filterKey === "logs" ? (
+                <div className="adm-logs-panel">
+                  <div className="adm-logs-toolbar">
+                    <div className="adm-logs-date-nav">
+                      <button
+                        type="button"
+                        className="adm-btn-soft adm-btn-sm"
+                        onClick={() => shiftLogsDate(-1)}
+                        aria-label="前一天"
+                      >
+                        ‹
+                      </button>
+                      <input
+                        type="date"
+                        className="adm-input adm-input-sm adm-tabular"
+                        value={logsDate}
+                        onChange={(event) => setLogsDate(event.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="adm-btn-soft adm-btn-sm"
+                        onClick={() => shiftLogsDate(1)}
+                        aria-label="后一天"
+                      >
+                        ›
+                      </button>
+                      {logsDate !== todayInputValue() && (
+                        <button
+                          type="button"
+                          className="adm-btn-soft adm-btn-sm"
+                          onClick={() => setLogsDate(todayInputValue())}
+                        >
+                          今天
+                        </button>
+                      )}
+                    </div>
+                    <span className="adm-logs-count adm-tabular">
+                      共 {logs.length} 条记录
+                    </span>
+                  </div>
+
+                  <form
+                    className="adm-logs-add-form"
+                    onSubmit={(e) => void handleCreateLog(e)}
+                  >
+                    <select
+                      className="adm-input adm-input-sm"
+                      value={logItemId || defaultBackfillItemId}
+                      onChange={(event) => setLogItemId(event.target.value)}
+                      aria-label="选择补录事项"
+                    >
+                      {items
+                        .filter((i) => i.status !== "archived")
+                        .map((i) => (
+                          <option key={i.id} value={i.id}>
+                            {i.title}
+                            {i.keep_active_on_complete ? "（多次）" : ""}
+                          </option>
+                        ))}
+                    </select>
+                    <input
+                      type="datetime-local"
+                      className="adm-input adm-input-sm adm-tabular"
+                      value={logTime}
+                      onChange={(event) => setLogTime(event.target.value)}
+                      aria-label="完成时间"
+                    />
+                    <input
+                      type="text"
+                      className="adm-input adm-input-sm"
+                      value={logNote}
+                      onChange={(event) => setLogNote(event.target.value)}
+                      placeholder="备注如 120ml / 5ml"
+                    />
+                    <button
+                      type="submit"
+                      className="adm-btn-sage adm-btn-sm"
+                      disabled={logBusy}
+                    >
+                      补录
+                    </button>
+                  </form>
+
+                  <div className="adm-items-list">
+                    {logsLoading ? (
+                      <div className="adm-empty-box">正在读取留痕记录…</div>
+                    ) : logs.length === 0 ? (
+                      <div className="adm-empty-box">
+                        <strong>{formatDate(logsDate)} 暂无完成记录</strong>
+                        <span>可在上方补录，或在平板长按 / 喊小爱完成</span>
+                      </div>
+                    ) : (
+                      logs
+                        .filter(
+                          (log) =>
+                            !searchQuery.trim() ||
+                            log.item_title
+                              .toLowerCase()
+                              .includes(searchQuery.trim().toLowerCase()) ||
+                            (log.note || "")
+                              .toLowerCase()
+                              .includes(searchQuery.trim().toLowerCase()),
+                        )
+                        .map((log) => (
+                          <div key={log.id} className="adm-log-row">
+                            <div className="adm-log-row-main">
+                              <div className="adm-log-time adm-tabular">
+                                <strong>{formatTime(log.completed_at)}</strong>
+                                <span>
+                                  {relativeAgoLabel(log.completed_at, new Date())}
+                                </span>
+                              </div>
+                              <div className="adm-item-content">
+                                <div className="adm-item-title-line">
+                                  <strong>{log.item_title}</strong>
+                                  <span
+                                    className={`adm-type-badge type-${log.item_type}`}
+                                  >
+                                    {typeLabel(log.item_type)}
+                                  </span>
+                                  <span className="adm-mini-badge is-sage">
+                                    {sourceLabel(log.source)}
+                                  </span>
+                                </div>
+                                {log.note && (
+                                  <div className="adm-item-meta">
+                                    <span>备注：{log.note}</span>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                            <div className="adm-item-actions">
+                              <button
+                                type="button"
+                                onClick={() => openEditLog(log)}
+                                title="修改时间或备注"
+                                aria-label={`编辑记录 ${log.item_title}`}
+                              >
+                                <EditIcon size={15} />
+                              </button>
+                              <button
+                                type="button"
+                                className="is-danger-hover"
+                                onClick={() => void handleDeleteLog(log)}
+                                disabled={logBusy}
+                                title="撤销此条记录"
+                                aria-label={`撤销记录 ${log.item_title}`}
+                              >
+                                <TrashIcon size={15} />
+                              </button>
+                            </div>
+                          </div>
+                        ))
+                    )}
+                  </div>
+                </div>
+              ) : (
               <div className="adm-items-list">
                 {loading ? (
                   <div className="adm-empty-box">正在读取事项…</div>
@@ -1282,12 +1594,20 @@ export function Admin({
                               {item.is_lunar && (
                                 <span className="adm-mini-badge">农历</span>
                               )}
+                              {item.keep_active_on_complete && (
+                                <span className="adm-mini-badge is-sage">
+                                  多次计次
+                                </span>
+                              )}
                             </div>
 
                             {(dueLabel ||
                               item.countdown_text ||
                               item.is_recurring ||
-                              item.remind_at) && (
+                              item.remind_at ||
+                              item.completed_at ||
+                              (item.keep_active_on_complete &&
+                                item.last_completed_at)) && (
                               <div className="adm-item-meta adm-tabular">
                                 {dueLabel && (
                                   <span>
@@ -1295,6 +1615,25 @@ export function Admin({
                                     {dueLabel}
                                   </span>
                                 )}
+                                {isDone && item.completed_at && (
+                                  <span className="adm-meta-sage">
+                                    <CheckIcon size={12} />
+                                    已完成 · {formatDate(item.completed_at)}{" "}
+                                    {formatTime(item.completed_at)}
+                                  </span>
+                                )}
+                                {item.keep_active_on_complete &&
+                                  (item.last_completed_at || item.today_count > 0) && (
+                                    <span className="adm-meta-sage">
+                                      <CheckIcon size={12} />
+                                      {item.last_completed_at
+                                        ? `上次 ${formatTime(item.last_completed_at)}`
+                                        : ""}
+                                      {item.today_count > 0
+                                        ? ` · 今日 ${item.today_count} 次`
+                                        : ""}
+                                    </span>
+                                  )}
                                 {item.countdown_text && (
                                   <span className="adm-meta-terracotta">
                                     {item.countdown_text}
@@ -1366,6 +1705,7 @@ export function Admin({
                   })
                 )}
               </div>
+              )}
             </section>
           </div>
         )}
@@ -1756,6 +2096,77 @@ export function Admin({
                     disabled={savingEdit}
                   >
                     {savingEdit ? "正在保存..." : "保存修改"}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* 编辑留痕记录弹窗 */}
+      {editingLog && (
+        <div
+          className="modal-backdrop"
+          role="presentation"
+          onClick={() => setEditingLog(null)}
+        >
+          <form
+            onSubmit={(e) => void handleSaveEditLog(e)}
+            className="adm-card adm-edit-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`编辑记录 ${editingLog.item_title}`}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="adm-card-head">
+              <h3>编辑留痕：{editingLog.item_title}</h3>
+              <button
+                type="button"
+                className="adm-modal-close"
+                onClick={() => setEditingLog(null)}
+                aria-label="关闭"
+              >
+                <XIcon size={16} />
+              </button>
+            </div>
+            <div className="adm-form-stack">
+              <label className="adm-field">
+                <span>完成时间</span>
+                <input
+                  type="datetime-local"
+                  className="adm-input adm-input-sm adm-tabular"
+                  value={editLogTime}
+                  onChange={(event) => setEditLogTime(event.target.value)}
+                  required
+                />
+              </label>
+              <label className="adm-field">
+                <span>备注（可选，如剂量 / 奶量）</span>
+                <input
+                  type="text"
+                  className="adm-input adm-input-sm"
+                  value={editLogNote}
+                  onChange={(event) => setEditLogNote(event.target.value)}
+                  placeholder="例如：120ml、退烧药 5ml"
+                />
+              </label>
+              <div className="adm-modal-actions">
+                <span />
+                <div className="adm-modal-actions-right">
+                  <button
+                    type="button"
+                    className="adm-btn-soft"
+                    onClick={() => setEditingLog(null)}
+                  >
+                    取消
+                  </button>
+                  <button
+                    type="submit"
+                    className="adm-btn-terracotta"
+                    disabled={logBusy}
+                  >
+                    {logBusy ? "正在保存..." : "保存修改"}
                   </button>
                 </div>
               </div>

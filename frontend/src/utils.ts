@@ -1,4 +1,4 @@
-import type { BoardItem, RecurrenceType } from "./types";
+import type { BoardItem, CompletionSource, RecurrenceType } from "./types";
 
 export function pad2(value: number): string {
   return String(value).padStart(2, "0");
@@ -151,6 +151,32 @@ export function statusLabel(status: BoardItem["status"]): string {
     done: "已完成",
     archived: "已归档",
   }[status];
+}
+
+export function sourceLabel(source: CompletionSource): string {
+  return {
+    tablet: "平板",
+    voice: "小爱",
+    admin: "后台",
+    feishu: "飞书",
+  }[source];
+}
+
+export function relativeAgoLabel(value: string | null, now: Date): string {
+  if (!value) return "";
+  const dt = new Date(value);
+  if (Number.isNaN(dt.getTime())) return "";
+  const diffMin = Math.floor((now.getTime() - dt.getTime()) / 60_000);
+  if (diffMin < 1) return "刚刚";
+  if (diffMin < 60) return `${diffMin}分钟前`;
+  const hours = Math.floor(diffMin / 60);
+  const mins = diffMin % 60;
+  if (hours < 24) {
+    return mins > 0 ? `${hours}小时${mins}分前` : `${hours}小时前`;
+  }
+  const days = Math.floor(hours / 24);
+  if (days === 1) return `昨天 ${formatTime(value)}`;
+  return `${days}天前`;
 }
 
 export function isoToLocalInput(value: string | null): string {

@@ -12,6 +12,7 @@ ItemType = Literal["highlight", "event", "list", "countdown"]
 RecurrenceType = Literal["none", "daily", "weekly", "monthly", "yearly", "interval_days"]
 ItemStatus = Literal["active", "done", "archived"]
 CountdownMode = Literal["down", "up"]
+CompletionSource = Literal["tablet", "voice", "admin", "feishu"]
 
 _WEEKDAY_MAP = {
     "1": 1,
@@ -118,6 +119,7 @@ class ItemFields(BaseModel):
     is_lunar: bool = False
     countdown_mode: CountdownMode = "down"
     remind_before_days: int = Field(default=0, ge=0, le=365)
+    keep_active_on_complete: bool = False
     source_raw: str | None = Field(default=None, max_length=4000)
 
     @field_validator("title")
@@ -169,6 +171,7 @@ class ItemUpdate(BaseModel):
     is_lunar: bool | None = None
     countdown_mode: CountdownMode | None = None
     remind_before_days: int | None = Field(default=None, ge=0, le=365)
+    keep_active_on_complete: bool | None = None
     status: ItemStatus | None = None
     source_raw: str | None = Field(default=None, max_length=4000)
 
@@ -201,6 +204,57 @@ class ItemOut(ItemFields):
     countdown_text: str | None = None
     alert_active: bool = False
     target_date: str | None = None
+    today_count: int = 0
+    last_completed_at: str | None = None
+
+
+class CompletionLogOut(BaseModel):
+    id: str
+    item_id: str
+    item_title: str
+    item_type: ItemType
+    completed_at: str
+    source: CompletionSource = "tablet"
+    reverted_at: str | None = None
+    note: str | None = None
+
+
+class CompletionLogCreate(BaseModel):
+    item_id: str = Field(min_length=1)
+    completed_at: str | None = None
+    source: CompletionSource = "admin"
+    note: str | None = Field(default=None, max_length=200)
+
+    @field_validator("completed_at", mode="before")
+    @classmethod
+    def normalize_completed_at(cls, value: object) -> object:
+        return normalize_iso(value)
+
+    @field_validator("note")
+    @classmethod
+    def strip_note(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
+
+
+class CompletionLogUpdate(BaseModel):
+    completed_at: str | None = None
+    note: str | None = Field(default=None, max_length=200)
+
+    @field_validator("completed_at", mode="before")
+    @classmethod
+    def normalize_completed_at(cls, value: object) -> object:
+        return normalize_iso(value)
+
+    @field_validator("note")
+    @classmethod
+    def strip_note(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
 
 
 class BoardResponse(BaseModel):
@@ -212,6 +266,7 @@ class BoardResponse(BaseModel):
     countdowns: list[ItemOut]
     events: list[ItemOut]
     lists: list[ItemOut]
+    completed_today: list[CompletionLogOut] = Field(default_factory=list)
 
 
 class AlbumPhoto(BaseModel):
@@ -234,6 +289,7 @@ class AlbumImportResult(BaseModel):
 class CompleteResponse(BaseModel):
     item: ItemOut
     undo_token: str
+    log: CompletionLogOut | None = None
 
 
 class UndoResponse(BaseModel):

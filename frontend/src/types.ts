@@ -8,6 +8,18 @@ export type RecurrenceType =
   | "interval_days";
 export type ItemStatus = "active" | "done" | "archived";
 export type CountdownMode = "down" | "up";
+export type CompletionSource = "tablet" | "voice" | "admin" | "feishu";
+
+export interface CompletionLog {
+  id: string;
+  item_id: string;
+  item_title: string;
+  item_type: ItemType;
+  completed_at: string;
+  source: CompletionSource;
+  reverted_at: string | null;
+  note: string | null;
+}
 
 export interface BoardItem {
   id: string;
@@ -20,6 +32,7 @@ export interface BoardItem {
   is_lunar: boolean;
   countdown_mode: CountdownMode;
   remind_before_days: number;
+  keep_active_on_complete: boolean;
   status: ItemStatus;
   source_raw: string | null;
   created_at: string;
@@ -32,6 +45,8 @@ export interface BoardItem {
   countdown_text: string | null;
   alert_active: boolean;
   target_date: string | null;
+  today_count: number;
+  last_completed_at: string | null;
 }
 
 export interface BoardResponse {
@@ -43,6 +58,7 @@ export interface BoardResponse {
   countdowns: BoardItem[];
   events: BoardItem[];
   lists: BoardItem[];
+  completed_today: CompletionLog[];
 }
 
 export interface AlbumPhoto {
@@ -72,12 +88,14 @@ export interface ItemPayload {
   is_lunar: boolean;
   countdown_mode: CountdownMode;
   remind_before_days: number;
+  keep_active_on_complete?: boolean;
   source_raw?: string | null;
 }
 
 export interface CompleteResponse {
   item: BoardItem;
   undo_token: string;
+  log?: CompletionLog | null;
 }
 
 export interface UndoResponse {

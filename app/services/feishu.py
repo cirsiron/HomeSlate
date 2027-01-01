@@ -181,7 +181,7 @@ class FeishuBotService:
                     self._download_image, incoming.message_id, incoming.image_key
                 )
             result = await self.voice.ingest_text(
-                incoming.text, image_path=image_path
+                incoming.text, image_path=image_path, source="feishu"
             )
             await asyncio.to_thread(
                 self._reply, incoming.message_id, result.message

@@ -8,28 +8,43 @@ from typing import Iterator
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS items (
-    id                 TEXT PRIMARY KEY,
-    type               TEXT NOT NULL,
-    title              TEXT NOT NULL,
-    due_at             DATETIME,
-    remind_at          DATETIME,
-    recurrence_type    TEXT NOT NULL DEFAULT 'none',
-    recurrence_val     TEXT,
-    is_lunar           INTEGER NOT NULL DEFAULT 0,
-    countdown_mode     TEXT NOT NULL DEFAULT 'down',
-    remind_before_days INTEGER NOT NULL DEFAULT 0,
-    status             TEXT NOT NULL DEFAULT 'active',
-    source_raw         TEXT,
-    created_at         DATETIME NOT NULL,
-    updated_at         DATETIME NOT NULL,
-    completed_at       DATETIME,
-    archived_at        DATETIME,
-    remind_notified_at DATETIME
+    id                      TEXT PRIMARY KEY,
+    type                    TEXT NOT NULL,
+    title                   TEXT NOT NULL,
+    due_at                  DATETIME,
+    remind_at               DATETIME,
+    recurrence_type         TEXT NOT NULL DEFAULT 'none',
+    recurrence_val          TEXT,
+    is_lunar                INTEGER NOT NULL DEFAULT 0,
+    countdown_mode          TEXT NOT NULL DEFAULT 'down',
+    remind_before_days      INTEGER NOT NULL DEFAULT 0,
+    keep_active_on_complete INTEGER NOT NULL DEFAULT 0,
+    status                  TEXT NOT NULL DEFAULT 'active',
+    source_raw              TEXT,
+    created_at              DATETIME NOT NULL,
+    updated_at              DATETIME NOT NULL,
+    completed_at            DATETIME,
+    archived_at             DATETIME,
+    remind_notified_at      DATETIME
 );
 
 CREATE INDEX IF NOT EXISTS idx_items_status ON items(status);
 CREATE INDEX IF NOT EXISTS idx_items_due_at ON items(due_at);
 CREATE INDEX IF NOT EXISTS idx_items_remind_at ON items(remind_at);
+
+CREATE TABLE IF NOT EXISTS completion_logs (
+    id           TEXT PRIMARY KEY,
+    item_id      TEXT NOT NULL,
+    item_title   TEXT NOT NULL,
+    item_type    TEXT NOT NULL,
+    completed_at DATETIME NOT NULL,
+    source       TEXT NOT NULL DEFAULT 'tablet',
+    reverted_at  DATETIME,
+    note         TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_completion_logs_at ON completion_logs(completed_at);
+CREATE INDEX IF NOT EXISTS idx_completion_logs_item ON completion_logs(item_id);
 
 CREATE TABLE IF NOT EXISTS app_settings (
     key   TEXT PRIMARY KEY,
@@ -54,6 +69,15 @@ class Database:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.connection() as conn:
             conn.executescript(SCHEMA_SQL)
+            columns = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(items)").fetchall()
+            }
+            if "keep_active_on_complete" not in columns:
+                conn.execute(
+                    "ALTER TABLE items ADD COLUMN keep_active_on_complete "
+                    "INTEGER NOT NULL DEFAULT 0"
+                )
         with sqlite3.connect(self.path) as conn:
             conn.execute("PRAGMA journal_mode=WAL")
 

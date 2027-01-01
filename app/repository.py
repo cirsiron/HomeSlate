@@ -16,6 +16,7 @@ ITEM_COLUMNS = (
     "is_lunar",
     "countdown_mode",
     "remind_before_days",
+    "keep_active_on_complete",
     "status",
     "source_raw",
     "created_at",
@@ -23,6 +24,17 @@ ITEM_COLUMNS = (
     "completed_at",
     "archived_at",
     "remind_notified_at",
+)
+
+LOG_COLUMNS = (
+    "id",
+    "item_id",
+    "item_title",
+    "item_type",
+    "completed_at",
+    "source",
+    "reverted_at",
+    "note",
 )
 
 
@@ -113,4 +125,82 @@ class ItemRepository:
                 "SELECT COUNT(*) AS count FROM items WHERE status = 'active'"
             ).fetchone()
         return int(row["count"]) if row else 0
+
+    def insert_log(self, data: dict[str, Any]) -> dict[str, Any]:
+        columns = [column for column in LOG_COLUMNS if column in data]
+        placeholders = ",".join("?" for _ in columns)
+        sql = f"INSERT INTO completion_logs ({','.join(columns)}) VALUES ({placeholders})"
+        with self.database.connection() as conn:
+            conn.execute(sql, [data[column] for column in columns])
+        return data
+
+    def get_log(self, log_id: str) -> dict[str, Any] | None:
+        with self.database.connection() as conn:
+            row = conn.execute(
+                "SELECT * FROM completion_logs WHERE id = ?", (log_id,)
+            ).fetchone()
+        return row_to_dict(row)
+
+    def update_log(self, log_id: str, changes: dict[str, Any]) -> dict[str, Any] | None:
+        allowed = set(LOG_COLUMNS) - {"id", "item_id", "item_title", "item_type"}
+        fields = {key: value for key, value in changes.items() if key in allowed}
+        if not fields:
+            return self.get_log(log_id)
+        assignments = ", ".join(f"{key} = ?" for key in fields)
+        params = [*fields.values(), log_id]
+        with self.database.connection() as conn:
+            cursor = conn.execute(
+                f"UPDATE completion_logs SET {assignments} WHERE id = ?",
+                params,
+            )
+            if cursor.rowcount == 0:
+                return None
+        return self.get_log(log_id)
+
+    def revert_log(self, log_id: str, reverted_at: str) -> dict[str, Any] | None:
+        with self.database.connection() as conn:
+            cursor = conn.execute(
+                "UPDATE completion_logs SET reverted_at = ? "
+                "WHERE id = ? AND reverted_at IS NULL",
+                (reverted_at, log_id),
+            )
+            if cursor.rowcount == 0:
+                return None
+        return self.get_log(log_id)
+
+    def delete_log(self, log_id: str) -> bool:
+        with self.database.connection() as conn:
+            cursor = conn.execute(
+                "DELETE FROM completion_logs WHERE id = ?", (log_id,)
+            )
+            return cursor.rowcount > 0
+
+    def list_logs(
+        self,
+        *,
+        item_id: str | None = None,
+        include_reverted: bool = False,
+    ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if not include_reverted:
+            clauses.append("reverted_at IS NULL")
+        if item_id is not None:
+            clauses.append("item_id = ?")
+            params.append(item_id)
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        sql = f"SELECT * FROM completion_logs {where} ORDER BY completed_at DESC, id DESC"
+        with self.database.connection() as conn:
+            rows = conn.execute(sql, params).fetchall()
+        return [dict(row) for row in rows]
+
+    def latest_active_log_for_item(self, item_id: str) -> dict[str, Any] | None:
+        with self.database.connection() as conn:
+            row = conn.execute(
+                "SELECT * FROM completion_logs "
+                "WHERE item_id = ? AND reverted_at IS NULL "
+                "ORDER BY completed_at DESC, id DESC LIMIT 1",
+                (item_id,),
+            ).fetchone()
+        return row_to_dict(row)
 
