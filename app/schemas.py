@@ -424,3 +424,42 @@ class WebhookRegisterResponse(BaseModel):
     already_exists: bool = False
     message: str
     webhook: dict | None = None
+
+
+class RoutineTemplate(BaseModel):
+    id: str = Field(min_length=1, max_length=64)
+    title: str = Field(min_length=1, max_length=80)
+    hint: str = Field(default="", max_length=60)
+    type: ItemType = "event"
+    recurrence_type: RecurrenceType = "none"
+    recurrence_val: str | None = None
+    remind_time: str | None = None
+    due_time: str | None = None
+    due_day_offset: int | None = Field(default=None, ge=0, le=365)
+    countdown_mode: CountdownMode = "down"
+    remind_before_days: int = Field(default=0, ge=0, le=365)
+    keep_active_on_complete: bool = False
+
+    @field_validator("title", "hint")
+    @classmethod
+    def strip_text(cls, value: str) -> str:
+        return value.strip()
+
+
+class HouseholdTemplates(BaseModel):
+    shopping: list[str] = Field(default_factory=list, max_length=30)
+    routines: list[RoutineTemplate] = Field(default_factory=list, max_length=30)
+    is_custom: bool = False
+
+    @field_validator("shopping")
+    @classmethod
+    def clean_shopping(cls, values: list[str]) -> list[str]:
+        seen: set[str] = set()
+        cleaned: list[str] = []
+        for raw in values:
+            item = str(raw).strip()
+            if not item or len(item) > 40 or item in seen:
+                continue
+            seen.add(item)
+            cleaned.append(item)
+        return cleaned

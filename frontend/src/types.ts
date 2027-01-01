@@ -184,3 +184,24 @@ export interface WebhookRegisterResponse {
   webhook: Record<string, unknown> | null;
 }
 
+export interface RoutineTemplate {
+  id: string;
+  title: string;
+  hint: string;
+  type: ItemType;
+  recurrence_type: RecurrenceType;
+  recurrence_val?: string | null;
+  remind_time?: string | null;
+  due_time?: string | null;
+  due_day_offset?: number | null;
+  countdown_mode: CountdownMode;
+  remind_before_days: number;
+  keep_active_on_complete: boolean;
+}
+
+export interface HouseholdTemplates {
+  shopping: string[];
+  routines: RoutineTemplate[];
+  is_custom: boolean;
+}
+
