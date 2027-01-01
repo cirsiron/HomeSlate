@@ -1167,12 +1167,23 @@ export function Board({
                     )}
                   </button>
                   <a
-                    className="hero-icon-btn"
+                    className="hero-icon-btn hero-admin-btn"
                     href={adminHref()}
                     aria-label={tr("打开管理后台", "Open admin console")}
                     title={tr("管理后台", "Admin console")}
                   >
                     <SlidersHorizontalIcon size={17} />
+                    {Boolean(board.pending_count && board.pending_count > 0) && (
+                      <span
+                        className="hero-pending-dot adm-tabular"
+                        title={tr(
+                          `${board.pending_count} 项待确认`,
+                          `${board.pending_count} awaiting review`,
+                        )}
+                      >
+                        {board.pending_count}
+                      </span>
+                    )}
                   </a>
                 </div>
               </div>

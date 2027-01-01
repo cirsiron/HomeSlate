@@ -20,9 +20,13 @@ from app.schemas import (
     ItemCreate,
     ItemOut,
     ItemUpdate,
+    PendingActionOut,
+    PendingApproveResponse,
+    PendingDiffFieldOut,
     SolarTermInfo,
 )
 from app.services.events import EventBroker
+from app.services.review_gate import compute_diff
 from app.services.undo import UndoEntry, UndoService
 from app.time_utils import iso_datetime, local_date, now_local, parse_datetime
 
@@ -67,6 +71,8 @@ class ItemService:
         *,
         undo_scope: str | None = None,
         source_raw: str | None = None,
+        source_image: str | None = None,
+        source_channel: str | None = None,
     ) -> dict[str, Any]:
         data = self._normalize_for_storage(payload)
         now = now_local()
@@ -85,6 +91,8 @@ class ItemService:
             "keep_active_on_complete": int(bool(data["keep_active_on_complete"])),
             "status": "active",
             "source_raw": source_raw if source_raw is not None else data["source_raw"],
+            "source_image": source_image,
+            "source_channel": source_channel,
             "created_at": created_at,
             "updated_at": created_at,
             "completed_at": None,
@@ -535,6 +543,7 @@ class ItemService:
             meal_plan=meal_plan_week,
             kid_chores=chores_state,
             external_events=ext_events,
+            pending_count=self.repository.count_pending(),
         )
 
     def to_schema(
@@ -608,3 +617,202 @@ class ItemService:
             }
         )
         return data
+
+    # --- Pending review inbox & smart dedup resolution ---
+    def create_pending_action(
+        self,
+        *,
+        action_kind: str,
+        payload: dict[str, Any],
+        reasons: list[str],
+        risk_level: str,
+        target_item_id: str | None = None,
+        source_raw: str | None = None,
+        source_image: str | None = None,
+        source_channel: str = "admin",
+    ) -> PendingActionOut:
+        import json
+
+        now_text = iso_datetime(now_local()) or ""
+        record = {
+            "id": uuid.uuid4().hex,
+            "action_kind": action_kind,
+            "target_item_id": target_item_id,
+            "payload_json": json.dumps(payload, ensure_ascii=False),
+            "reasons_json": json.dumps(reasons, ensure_ascii=False),
+            "risk_level": risk_level,
+            "source_raw": source_raw,
+            "source_image": source_image,
+            "source_channel": source_channel,
+            "status": "pending",
+            "created_at": now_text,
+            "resolved_at": None,
+        }
+        self.repository.insert_pending(record)
+        self.broker.publish("pending_changed")
+        return self.to_pending_schema(record)
+
+    def to_pending_schema(self, row: dict[str, Any]) -> PendingActionOut:
+        import json
+
+        try:
+            payload = json.loads(row.get("payload_json") or "{}")
+            if not isinstance(payload, dict):
+                payload = {}
+        except Exception:
+            payload = {}
+        try:
+            reasons = json.loads(row.get("reasons_json") or "[]")
+            if not isinstance(reasons, list):
+                reasons = []
+        except Exception:
+            reasons = []
+
+        target_item: ItemOut | None = None
+        diff_items: list[PendingDiffFieldOut] = []
+        target_id = row.get("target_item_id")
+        if target_id:
+            target_row = self.repository.get(str(target_id))
+            if target_row is not None:
+                target_item = self.to_schema(target_row)
+                raw_diffs = compute_diff(target_row, payload)
+                diff_items = [
+                    PendingDiffFieldOut(field=d.field, before=d.before, after=d.after)
+                    for d in raw_diffs
+                ]
+
+        return PendingActionOut(
+            id=str(row["id"]),
+            action_kind=row["action_kind"],
+            target_item_id=target_id,
+            target_item=target_item,
+            payload=payload,
+            reasons=[str(r) for r in reasons],
+            risk_level=row.get("risk_level") or "medium",
+            diff=diff_items,
+            source_raw=row.get("source_raw"),
+            source_image=row.get("source_image"),
+            source_channel=row.get("source_channel") or "admin",
+            status=row.get("status") or "pending",
+            created_at=str(row["created_at"]),
+            resolved_at=row.get("resolved_at"),
+        )
+
+    def list_pending_actions(self, *, status: str | None = "pending") -> list[PendingActionOut]:
+        rows = self.repository.list_pending(status=status)
+        return [self.to_pending_schema(row) for row in rows]
+
+    def approve_pending_action(
+        self,
+        pending_id: str,
+        *,
+        mode: str = "apply",
+        override_payload: dict[str, Any] | None = None,
+    ) -> PendingApproveResponse:
+        import json
+
+        row = self.repository.get_pending(pending_id)
+        if row is None:
+            raise ItemNotFoundError(pending_id)
+        if row.get("status") != "pending":
+            raise InvalidItemStateError("该待确认事项已处理")
+
+        stored_payload = json.loads(row.get("payload_json") or "{}")
+        merged_payload = {**stored_payload, **(override_payload or {})}
+        source_raw = row.get("source_raw")
+        source_image = row.get("source_image")
+        source_channel = row.get("source_channel") or "admin"
+        now_text = iso_datetime(now_local()) or ""
+
+        committed_item: ItemOut | None = None
+        target_id = row.get("target_item_id")
+        final_status = "approved"
+
+        if mode == "apply" and row.get("action_kind") == "update" and target_id:
+            existing = self.repository.get(str(target_id))
+            if existing is not None:
+                patch_fields = {
+                    k: v
+                    for k, v in merged_payload.items()
+                    if k
+                    in (
+                        "type",
+                        "title",
+                        "due_at",
+                        "remind_at",
+                        "recurrence_type",
+                        "recurrence_val",
+                        "is_lunar",
+                        "countdown_mode",
+                        "remind_before_days",
+                        "keep_active_on_complete",
+                    )
+                }
+                if source_raw is not None:
+                    patch_fields["source_raw"] = source_raw
+                if source_image is not None:
+                    patch_fields["source_image"] = source_image
+                patch_fields["source_channel"] = source_channel
+                updated = self.update_item(str(target_id), ItemUpdate(**patch_fields))
+                committed_item = self.to_schema(updated)
+            else:
+                mode = "keep_both"
+
+        if committed_item is None:
+            if row.get("action_kind") == "delete_rule" and target_id and mode == "apply":
+                archived = self.archive_item(str(target_id), undo_scope="admin")
+                committed_item = self.to_schema(archived) if archived else None
+            else:
+                create_fields = {
+                    k: v
+                    for k, v in merged_payload.items()
+                    if k
+                    in (
+                        "type",
+                        "title",
+                        "due_at",
+                        "remind_at",
+                        "recurrence_type",
+                        "recurrence_val",
+                        "is_lunar",
+                        "countdown_mode",
+                        "remind_before_days",
+                        "keep_active_on_complete",
+                    )
+                }
+                created = self.create_item(
+                    ItemCreate(**create_fields),
+                    undo_scope="admin",
+                    source_raw=source_raw,
+                    source_image=source_image,
+                    source_channel=source_channel,
+                )
+                committed_item = self.to_schema(created)
+                if mode == "keep_both":
+                    final_status = "kept_both"
+
+        updated_pending = self.repository.update_pending(
+            pending_id,
+            {"status": final_status, "resolved_at": now_text},
+        )
+        self.broker.publish("pending_changed")
+        return PendingApproveResponse(
+            ok=True,
+            mode=mode,
+            item=committed_item,
+            pending=self.to_pending_schema(updated_pending or row),
+        )
+
+    def dismiss_pending_action(self, pending_id: str) -> PendingActionOut:
+        row = self.repository.get_pending(pending_id)
+        if row is None:
+            raise ItemNotFoundError(pending_id)
+        if row.get("status") != "pending":
+            raise InvalidItemStateError("该待确认事项已处理")
+        now_text = iso_datetime(now_local()) or ""
+        updated = self.repository.update_pending(
+            pending_id,
+            {"status": "dismissed", "resolved_at": now_text},
+        )
+        self.broker.publish("pending_changed")
+        return self.to_pending_schema(updated or row)

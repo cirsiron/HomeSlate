@@ -46,6 +46,8 @@ async def xiaoai_webhook(
 async def ingest(
     text: str = Form(default=""),
     image: UploadFile | None = File(default=None),
+    force_review: bool = Form(default=False),
+    bypass_review: bool = Form(default=False),
     services: AppServices = Depends(get_services),
 ) -> IngestResponse:
     text = text.strip()
@@ -65,7 +67,12 @@ async def ingest(
         image_path.write_bytes(content)
 
     try:
-        return await services.voice.ingest_text(text, image_path=image_path)
+        return await services.voice.ingest_text(
+            text,
+            image_path=image_path,
+            force_review=force_review,
+            bypass_review=bypass_review,
+        )
     except LLMUnavailableError as exc:
         if image_path is not None:
             image_path.unlink(missing_ok=True)

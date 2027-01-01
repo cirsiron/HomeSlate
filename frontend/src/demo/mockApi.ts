@@ -18,6 +18,8 @@ import type {
   ItemStatus,
   KidChoresState,
   MealDayEntry,
+  PendingAction,
+  PendingApproveResponse,
   PluginManifest,
   PluginPreset,
   PluginsState,
@@ -47,6 +49,7 @@ interface DemoState {
   externalEvents: ExternalCalendarEvent[];
   albumInterval: number;
   albumPhotos: AlbumPhoto[];
+  pending: PendingAction[];
   undoStack: Record<string, DemoUndoRecord>;
 }
 
@@ -631,6 +634,62 @@ function buildInitialState(): DemoState {
     ],
     albumInterval: 10,
     albumPhotos: [],
+    pending: [
+      {
+        id: "demo-pend-1",
+        action_kind: "update",
+        target_item_id: "demo-checkup",
+        target_item: null,
+        payload: {
+          type: "event",
+          title: "社区儿保体检",
+          due_at: isoAt(addDays(now, 5), 9, 30),
+          remind_at: isoAt(addDays(now, 5), 8, 30),
+          recurrence_type: "none",
+          recurrence_val: null,
+          is_lunar: false,
+          countdown_mode: "down",
+          remind_before_days: 0,
+          keep_active_on_complete: false,
+        },
+        reasons: ["reschedule_detected", "duplicate_match"],
+        risk_level: "high",
+        diff: [],
+        source_raw: "家长群通知：原定社区儿保体检改到周六上午 9:30，提前 1 小时提醒。",
+        source_image: null,
+        source_channel: "feishu",
+        status: "pending",
+        created_at: isoAt(now, Math.max(now.getHours() - 1, 9), 15),
+        resolved_at: null,
+      },
+      {
+        id: "demo-pend-2",
+        action_kind: "create",
+        target_item_id: null,
+        target_item: null,
+        payload: {
+          type: "event",
+          title: "布洛芬混悬液（每次5ml 每4-6小时）",
+          due_at: isoAt(now, Math.min(now.getHours() + 2, 21), 0),
+          remind_at: null,
+          recurrence_type: "daily",
+          recurrence_val: null,
+          is_lunar: false,
+          countdown_mode: "down",
+          remind_before_days: 0,
+          keep_active_on_complete: true,
+        },
+        reasons: ["medical_dosage", "image_extract"],
+        risk_level: "high",
+        diff: [],
+        source_raw: "药盒识别示例：布洛芬混悬液，儿童每次 5ml，间隔 4-6 小时按需使用。",
+        source_image: null,
+        source_channel: "admin",
+        status: "pending",
+        created_at: isoAt(now, now.getHours(), Math.max(now.getMinutes() - 12, 0)),
+        resolved_at: null,
+      },
+    ],
     undoStack: {},
   };
 }
@@ -999,6 +1058,7 @@ export const demoApi = {
       external_events: state.enabledPlugins.includes("ics-import")
         ? state.externalEvents
         : [],
+      pending_count: (state.pending || []).filter((p) => p.status === "pending").length,
     };
   },
 
@@ -1211,6 +1271,7 @@ export const demoApi = {
       time: isoAt(now, now.getHours(), now.getMinutes()),
       revision: state.revision,
       items_active: state.items.filter((i) => i.status === "active").length,
+      pending_count: (state.pending || []).filter((p) => p.status === "pending").length,
       scheduler_running: true,
       llm_configured: false,
       songloft_configured: false,
@@ -1549,5 +1610,107 @@ export const demoApi = {
   async syncIcsFeeds(): Promise<{ count: number; errors: string[] }> {
     const state = loadState();
     return { count: state.externalEvents.length, errors: [] };
+  },
+
+  async getPending(status: "pending" | "all" = "pending"): Promise<PendingAction[]> {
+    const state = loadState();
+    const list = state.pending || [];
+    return list
+      .filter((p) => (status === "all" ? true : p.status === status))
+      .map((p) => {
+        if (!p.target_item_id) return p;
+        const target = state.items.find((i) => i.id === p.target_item_id) || null;
+        if (!target) return { ...p, target_item: null, diff: [] };
+        const diff = [];
+        for (const k of ["title", "due_at", "remind_at", "recurrence_type", "keep_active_on_complete"] as const) {
+          const oldVal = (target as unknown as Record<string, unknown>)[k];
+          const newVal = p.payload[k];
+          if (String(oldVal ?? "") !== String(newVal ?? "")) {
+            diff.push({ field: k, before: oldVal ?? null, after: newVal ?? null });
+          }
+        }
+        return { ...p, target_item: enrichItem(state, target), diff };
+      });
+  },
+
+  async getPendingCount(): Promise<{ pending: number }> {
+    const state = loadState();
+    return { pending: (state.pending || []).filter((p) => p.status === "pending").length };
+  },
+
+  async approvePending(
+    id: string,
+    body: { mode?: "apply" | "keep_both"; payload?: Record<string, unknown> } = {},
+  ): Promise<PendingApproveResponse> {
+    const state = loadState();
+    state.pending = state.pending || [];
+    const entry = state.pending.find((p) => p.id === id);
+    if (!entry) throw new Error("待确认记录不存在");
+    const merged = { ...entry.payload, ...(body.payload || {}) };
+    const mode = body.mode || "apply";
+    const nowIso = isoAt(new Date(), new Date().getHours(), new Date().getMinutes());
+    let committed: BoardItem | null = null;
+    if (mode === "apply" && entry.action_kind === "update" && entry.target_item_id) {
+      const target = state.items.find((i) => i.id === entry.target_item_id);
+      if (target) {
+        Object.assign(target, merged, {
+          source_raw: entry.source_raw,
+          source_channel: entry.source_channel,
+          updated_at: nowIso,
+        });
+        committed = enrichItem(state, target);
+      }
+    }
+    if (!committed) {
+      const created: BoardItem = {
+        id: uid("item"),
+        type: (merged.type as BoardItem["type"]) || "event",
+        title: String(merged.title || ""),
+        due_at: (merged.due_at as string | null) ?? null,
+        remind_at: (merged.remind_at as string | null) ?? null,
+        recurrence_type: (merged.recurrence_type as BoardItem["recurrence_type"]) || "none",
+        recurrence_val: (merged.recurrence_val as string | null) ?? null,
+        is_lunar: Boolean(merged.is_lunar),
+        countdown_mode: (merged.countdown_mode as BoardItem["countdown_mode"]) || "down",
+        remind_before_days: Number(merged.remind_before_days || 0),
+        keep_active_on_complete: Boolean(merged.keep_active_on_complete),
+        status: "active",
+        source_raw: entry.source_raw,
+        source_channel: entry.source_channel,
+        created_at: nowIso,
+        updated_at: nowIso,
+        completed_at: null,
+        archived_at: null,
+        remind_notified_at: null,
+        is_recurring: ((merged.recurrence_type as string) || "none") !== "none",
+        days_delta: diffDays((merged.due_at as string | null) ?? null),
+        countdown_text: null,
+        alert_active: false,
+        target_date: merged.due_at ? String(merged.due_at).slice(0, 10) : null,
+        today_count: 0,
+        last_completed_at: null,
+      };
+      state.items.unshift(created);
+      committed = enrichItem(state, created);
+    }
+    entry.status = mode === "keep_both" ? "kept_both" : "approved";
+    entry.resolved_at = nowIso;
+    saveState(state);
+    return { ok: true, mode, item: committed, pending: entry };
+  },
+
+  async dismissPending(id: string): Promise<PendingAction> {
+    const state = loadState();
+    state.pending = state.pending || [];
+    const entry = state.pending.find((p) => p.id === id);
+    if (!entry) throw new Error("待确认记录不存在");
+    entry.status = "dismissed";
+    entry.resolved_at = isoAt(new Date(), new Date().getHours(), new Date().getMinutes());
+    saveState(state);
+    return entry;
+  },
+
+  uploadImageUrl(filename: string): string {
+    return `./${encodeURIComponent(filename)}`;
   },
 };

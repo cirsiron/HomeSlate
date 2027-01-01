@@ -19,6 +19,8 @@ ITEM_COLUMNS = (
     "keep_active_on_complete",
     "status",
     "source_raw",
+    "source_image",
+    "source_channel",
     "created_at",
     "updated_at",
     "completed_at",
@@ -35,6 +37,21 @@ LOG_COLUMNS = (
     "source",
     "reverted_at",
     "note",
+)
+
+PENDING_COLUMNS = (
+    "id",
+    "action_kind",
+    "target_item_id",
+    "payload_json",
+    "reasons_json",
+    "risk_level",
+    "source_raw",
+    "source_image",
+    "source_channel",
+    "status",
+    "created_at",
+    "resolved_at",
 )
 
 
@@ -203,4 +220,54 @@ class ItemRepository:
                 (item_id,),
             ).fetchone()
         return row_to_dict(row)
+
+    # --- Pending review actions ---
+    def insert_pending(self, data: dict[str, Any]) -> dict[str, Any]:
+        columns = [column for column in PENDING_COLUMNS if column in data]
+        placeholders = ",".join("?" for _ in columns)
+        sql = f"INSERT INTO pending_actions ({','.join(columns)}) VALUES ({placeholders})"
+        with self.database.connection() as conn:
+            conn.execute(sql, [data[column] for column in columns])
+        return data
+
+    def get_pending(self, pending_id: str) -> dict[str, Any] | None:
+        with self.database.connection() as conn:
+            row = conn.execute(
+                "SELECT * FROM pending_actions WHERE id = ?", (pending_id,)
+            ).fetchone()
+        return row_to_dict(row)
+
+    def list_pending(self, *, status: str | None = "pending") -> list[dict[str, Any]]:
+        if status is not None:
+            sql = "SELECT * FROM pending_actions WHERE status = ? ORDER BY created_at DESC"
+            params: tuple[Any, ...] = (status,)
+        else:
+            sql = "SELECT * FROM pending_actions ORDER BY created_at DESC LIMIT 100"
+            params = ()
+        with self.database.connection() as conn:
+            rows = conn.execute(sql, params).fetchall()
+        return [dict(row) for row in rows]
+
+    def count_pending(self) -> int:
+        with self.database.connection() as conn:
+            row = conn.execute(
+                "SELECT COUNT(*) AS count FROM pending_actions WHERE status = 'pending'"
+            ).fetchone()
+        return int(row["count"]) if row else 0
+
+    def update_pending(self, pending_id: str, changes: dict[str, Any]) -> dict[str, Any] | None:
+        allowed = set(PENDING_COLUMNS) - {"id", "created_at"}
+        fields = {key: value for key, value in changes.items() if key in allowed}
+        if not fields:
+            return self.get_pending(pending_id)
+        assignments = ", ".join(f"{key} = ?" for key in fields)
+        params = [*fields.values(), pending_id]
+        with self.database.connection() as conn:
+            cursor = conn.execute(
+                f"UPDATE pending_actions SET {assignments} WHERE id = ?",
+                params,
+            )
+            if cursor.rowcount == 0:
+                return None
+        return self.get_pending(pending_id)
 

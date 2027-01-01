@@ -17,6 +17,8 @@ import type {
   ItemStatus,
   KidChoresState,
   MealDayEntry,
+  PendingAction,
+  PendingApproveResponse,
   PluginManifest,
   PluginsState,
   UndoResponse,
@@ -298,6 +300,35 @@ const realApi = {
     return request("/api/plugins/ics-import/sync", {
       method: "POST",
     });
+  },
+
+  getPending(status: "pending" | "all" = "pending"): Promise<PendingAction[]> {
+    return request<PendingAction[]>(`/api/pending?status=${status}`);
+  },
+
+  getPendingCount(): Promise<{ pending: number }> {
+    return request<{ pending: number }>("/api/pending/count");
+  },
+
+  approvePending(
+    id: string,
+    body: { mode?: "apply" | "keep_both"; payload?: Record<string, unknown> } = {},
+  ): Promise<PendingApproveResponse> {
+    return request<PendingApproveResponse>(`/api/pending/${id}/approve`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  },
+
+  dismissPending(id: string): Promise<PendingAction> {
+    return request<PendingAction>(`/api/pending/${id}/dismiss`, {
+      method: "POST",
+    });
+  },
+
+  uploadImageUrl(filename: string): string {
+    return `/api/uploads/${encodeURIComponent(filename)}`;
   },
 };
 

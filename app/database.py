@@ -21,6 +21,8 @@ CREATE TABLE IF NOT EXISTS items (
     keep_active_on_complete INTEGER NOT NULL DEFAULT 0,
     status                  TEXT NOT NULL DEFAULT 'active',
     source_raw              TEXT,
+    source_image            TEXT,
+    source_channel          TEXT,
     created_at              DATETIME NOT NULL,
     updated_at              DATETIME NOT NULL,
     completed_at            DATETIME,
@@ -58,6 +60,23 @@ CREATE TABLE IF NOT EXISTS album_photos (
     original_name TEXT NOT NULL,
     imported_at   TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS pending_actions (
+    id             TEXT PRIMARY KEY,
+    action_kind    TEXT NOT NULL,
+    target_item_id TEXT,
+    payload_json   TEXT NOT NULL,
+    reasons_json   TEXT NOT NULL,
+    risk_level     TEXT NOT NULL DEFAULT 'medium',
+    source_raw     TEXT,
+    source_image   TEXT,
+    source_channel TEXT NOT NULL DEFAULT 'admin',
+    status         TEXT NOT NULL DEFAULT 'pending',
+    created_at     DATETIME NOT NULL,
+    resolved_at    DATETIME
+);
+
+CREATE INDEX IF NOT EXISTS idx_pending_status ON pending_actions(status);
 """
 
 
@@ -78,6 +97,10 @@ class Database:
                     "ALTER TABLE items ADD COLUMN keep_active_on_complete "
                     "INTEGER NOT NULL DEFAULT 0"
                 )
+            if "source_image" not in columns:
+                conn.execute("ALTER TABLE items ADD COLUMN source_image TEXT")
+            if "source_channel" not in columns:
+                conn.execute("ALTER TABLE items ADD COLUMN source_channel TEXT")
         with sqlite3.connect(self.path) as conn:
             conn.execute("PRAGMA journal_mode=WAL")
 

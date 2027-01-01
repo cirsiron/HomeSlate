@@ -35,6 +35,7 @@ async def health(services: AppServices = Depends(get_services)) -> HealthRespons
         time=iso_datetime(now_local()) or "",
         revision=services.broker.revision,
         items_active=services.repository.count_active(),
+        pending_count=services.repository.count_pending(),
         scheduler_running=services.scheduler_running,
         llm_configured=services.llm.configured,
         songloft_configured=services.songloft.configured,
