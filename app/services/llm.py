@@ -63,9 +63,15 @@ class LLMService:
     ) -> str:
         profile = self._family_profile()
         item_context = json.dumps(active_items, ensure_ascii=False, indent=2)
+        lang_hint = (
+            "Respond with English titles and concise English tts_reply when user input is English."
+            if (self.settings.app_locale or "").strip().lower().startswith("en")
+            else "tts_reply 使用简短自然的中文。"
+        )
         return f"""你是 HomeSlate 家庭看板的意图路由与非结构化信息清洗器。只输出一个 JSON 对象，必须符合 VoiceAction Schema。
 
-当前时间：{now_text}，{weekday}，时区 {self.settings.timezone}。
+当前时间：{now_text}，{weekday}，时区 {self.settings.timezone}，区域语言 {self.settings.app_locale}。
+{lang_hint}
 
 规则：
 1. 只能从当前活跃事项中选择 target_item_id，严禁编造 ID。

@@ -136,6 +136,7 @@ export interface IngestResponse {
 export interface HealthResponse {
   status: "ok" | "degraded";
   app: string;
+  locale?: string;
   time: string;
   revision: number;
   items_active: number;
@@ -176,6 +177,8 @@ export interface WeatherSnapshot {
   active_window: string;
   alert_window?: string;
   alert_drop_c?: number;
+  provider?: string;
+  unit?: "C" | "F";
   morning_alert?: WeatherAlert | null;
   credits_remaining: number | null;
   province?: string | null;

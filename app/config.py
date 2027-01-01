@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "HomeSlate"
+    app_locale: str = "zh-CN"
     host: str = "0.0.0.0"
     port: int = 8000
     timezone: str = "Asia/Shanghai"
@@ -61,6 +62,10 @@ class Settings(BaseSettings):
     feishu_domain: str = "https://open.feishu.cn"
 
     weather_enabled: bool = True
+    weather_provider: str = "uapi"  # "uapi" | "open-meteo"
+    weather_unit: str = "C"  # "C" | "F"
+    weather_lat: float | None = None
+    weather_lon: float | None = None
     weather_api_url: str = "https://uapis.cn/api/v1/misc/weather"
     weather_api_key: str | None = None
     weather_city: str | None = None

@@ -377,6 +377,7 @@ class IngestResponse(BaseModel):
 class HealthResponse(BaseModel):
     status: Literal["ok", "degraded"]
     app: str
+    locale: str = "zh-CN"
     time: str
     revision: int
     items_active: int
@@ -417,6 +418,8 @@ class WeatherResponse(BaseModel):
     active_window: str = "07:00-23:00"
     alert_window: str = "06:00-12:00"
     alert_drop_c: int = 6
+    provider: str = "uapi"
+    unit: str = "C"
     morning_alert: WeatherAlert | None = None
     credits_remaining: int | None = None
     province: str | None = None
