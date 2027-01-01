@@ -31,6 +31,7 @@ async def health(services: AppServices = Depends(get_services)) -> HealthRespons
     return HealthResponse(
         status="ok",
         app=services.settings.app_name,
+        locale=services.settings.app_locale,
         time=iso_datetime(now_local()) or "",
         revision=services.broker.revision,
         items_active=services.repository.count_active(),

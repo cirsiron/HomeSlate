@@ -209,16 +209,18 @@ class SchedulerService:
     def build_morning_briefing_text(self, now: datetime | None = None) -> str:
         current = now or now_local()
         today = local_date(current)
-        parts: list[str] = ["早上好"]
+        english = (self.settings.app_locale or "").strip().lower().startswith("en")
+        parts: list[str] = ["Good morning" if english else "早上好"]
 
         meta = day_calendar_meta(today)
-        if meta.get("badge") == "班":
-            parts.append(f"今天{meta.get('holiday_name') or '调休'}上班")
-        elif meta.get("badge") == "休" and meta.get("holiday_name"):
-            parts.append(f"今天{meta['holiday_name']}")
-        term = upcoming_solar_term(today)
-        if term and term.get("days_away") == 0:
-            parts.append(f"今天{term['name']}")
+        if not english:
+            if meta.get("badge") == "班":
+                parts.append(f"今天{meta.get('holiday_name') or '调休'}上班")
+            elif meta.get("badge") == "休" and meta.get("holiday_name"):
+                parts.append(f"今天{meta['holiday_name']}")
+            term = upcoming_solar_term(today)
+            if term and term.get("days_away") == 0:
+                parts.append(f"今天{term['name']}")
 
         if self.weather is not None:
             snap = self.weather.get_snapshot(current)
@@ -227,7 +229,12 @@ class SchedulerService:
                 cond = str(snap.get("weather") or "")
                 t_min = snap.get("temp_min")
                 t_max = snap.get("temp_max")
-                if alert and alert.get("kinds"):
+                if english:
+                    if alert and alert.get("title"):
+                        parts.append(str(alert["title"]))
+                    elif cond and t_min is not None and t_max is not None:
+                        parts.append(f"{cond}, {int(round(t_min))} to {int(round(t_max))} degrees")
+                elif alert and alert.get("kinds"):
                     kinds = alert["kinds"]
                     drop_c = alert.get("drop_c")
                     if "cooling" in kinds and drop_c is not None and any(k in kinds for k in ("rain", "snow")):
@@ -254,20 +261,27 @@ class SchedulerService:
         if today_events:
             first = today_events[0]
             due_str = str(first.get("due_at") or "")
-            hhmm = due_str[11:16].replace(":", "点") if len(due_str) >= 16 else ""
-            if len(today_events) == 1:
-                parts.append(f"今天{hhmm}{first.get('title')}")
+            hhmm = due_str[11:16] if len(due_str) >= 16 else ""
+            if english:
+                if len(today_events) == 1:
+                    parts.append(f"1 item today: {first.get('title')} at {hhmm}")
+                else:
+                    parts.append(f"{len(today_events)} items today, first is {first.get('title')} at {hhmm}")
             else:
-                parts.append(f"今天{len(today_events)}件事，先是{hhmm}{first.get('title')}")
+                zh_time = hhmm.replace(":", "点")
+                if len(today_events) == 1:
+                    parts.append(f"今天{zh_time}{first.get('title')}")
+                else:
+                    parts.append(f"今天{len(today_events)}件事，先是{zh_time}{first.get('title')}")
         else:
             for row in rows:
                 if row.get("type") == "countdown":
                     annotated = annotate_countdown(row, current)
                     if annotated.get("alert_active") and annotated.get("countdown_text"):
-                        parts.append(f"{row.get('title')}{annotated['countdown_text']}")
+                        parts.append(f"{row.get('title')} {annotated['countdown_text']}" if english else f"{row.get('title')}{annotated['countdown_text']}")
                         break
 
-        return "，".join(parts)[:60]
+        return (". ".join(parts)[:160]) if english else ("，".join(parts)[:60])
 
     def _briefing_already_sent(self, today_str: str) -> bool:
         with self.database.connection() as conn:

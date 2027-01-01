@@ -1,3 +1,4 @@
+import type { Locale } from "./i18n";
 import type { BoardItem, CompletionSource, RecurrenceType } from "./types";
 
 export function pad2(value: number): string {
@@ -26,12 +27,23 @@ export function formatTime(value: string | null): string {
   return `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
 }
 
-export function formatDate(value: string | null, withYear = false): string {
-  if (!value) return "未定日期";
+export function formatDate(
+  value: string | null,
+  withYear = false,
+  locale: Locale = "zh-CN",
+): string {
+  if (!value) return locale === "en" ? "TBD" : "未定日期";
   const date = /^\d{4}-\d{2}-\d{2}$/.test(value)
     ? parseDateKey(value)
     : new Date(value);
   if (Number.isNaN(date.getTime())) return value;
+  if (locale === "en") {
+    return date.toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+      ...(withYear ? { year: "numeric" } : {}),
+    });
+  }
   const month = date.getMonth() + 1;
   const day = date.getDate();
   return withYear
@@ -39,12 +51,18 @@ export function formatDate(value: string | null, withYear = false): string {
     : `${month}月${day}日`;
 }
 
-export function relativeDayLabel(date: Date, today: Date): string {
+export function relativeDayLabel(date: Date, today: Date, locale: Locale = "zh-CN"): string {
   const diff = Math.round(
     (new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime() -
       new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime()) /
       86_400_000,
   );
+  if (locale === "en") {
+    if (diff === 0) return "Today";
+    if (diff === 1) return "Tomorrow";
+    if (diff === -1) return "Yesterday";
+    return `In ${diff}d`;
+  }
   if (diff === 0) return "今天";
   if (diff === 1) return "明天";
   if (diff === 2) return "后天";
@@ -52,20 +70,29 @@ export function relativeDayLabel(date: Date, today: Date): string {
   return `${diff} 天后`;
 }
 
-export function weekdayLabel(date: Date): string {
+export function weekdayLabel(date: Date, locale: Locale = "zh-CN"): string {
+  if (locale === "en") {
+    return ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][date.getDay()];
+  }
   return ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][date.getDay()];
 }
 
-export function shortWeekdayDate(value: string | null): string {
-  if (!value) return "待定";
+export function shortWeekdayDate(value: string | null, locale: Locale = "zh-CN"): string {
+  if (!value) return locale === "en" ? "TBD" : "待定";
   const date = /^\d{4}-\d{2}-\d{2}$/.test(value)
     ? parseDateKey(value)
     : new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return `${weekdayLabel(date)} ${date.getMonth() + 1}/${date.getDate()}`;
+  return `${weekdayLabel(date, locale)} ${date.getMonth() + 1}/${date.getDate()}`;
 }
 
-export function greetingForHour(hour: number): string {
+export function greetingForHour(hour: number, locale: Locale = "zh-CN"): string {
+  if (locale === "en") {
+    if (hour < 6) return "Good night";
+    if (hour < 12) return "Good morning";
+    if (hour < 18) return "Good afternoon";
+    return "Good evening";
+  }
   if (hour < 6) return "夜深了";
   if (hour < 9) return "早安";
   if (hour < 12) return "上午好";
@@ -102,7 +129,40 @@ export function lunarDateLabel(date: Date): string {
   }
 }
 
-export function recurrenceLabel(item: BoardItem): string {
+export function recurrenceLabel(item: BoardItem, locale: Locale = "zh-CN"): string {
+  if (locale === "en") {
+    switch (item.recurrence_type) {
+      case "daily":
+        return "Daily";
+      case "weekly": {
+        const map: Record<string, string> = {
+          "1": "Mon",
+          "2": "Tue",
+          "3": "Wed",
+          "4": "Thu",
+          "5": "Fri",
+          "6": "Sat",
+          "7": "Sun",
+        };
+        const days = (item.recurrence_val || "")
+          .split(",")
+          .filter(Boolean)
+          .map((day) => map[day] || day)
+          .join(", ");
+        return days ? `Every ${days}` : "Weekly";
+      }
+      case "monthly":
+        return `Monthly · ${item.recurrence_val || ""}`;
+      case "yearly":
+        return item.is_lunar
+          ? `Lunar yearly · ${item.recurrence_val || ""}`
+          : `Yearly · ${item.recurrence_val || ""}`;
+      case "interval_days":
+        return `Every ${item.recurrence_val || ""}d`;
+      default:
+        return "";
+    }
+  }
   switch (item.recurrence_type) {
     case "daily":
       return "每天";
@@ -136,7 +196,15 @@ export function recurrenceLabel(item: BoardItem): string {
   }
 }
 
-export function typeLabel(type: BoardItem["type"]): string {
+export function typeLabel(type: BoardItem["type"], locale: Locale = "zh-CN"): string {
+  if (locale === "en") {
+    return {
+      highlight: "Alert",
+      event: "Event",
+      list: "List",
+      countdown: "Countdown",
+    }[type];
+  }
   return {
     highlight: "强提醒",
     event: "日程",
@@ -145,7 +213,14 @@ export function typeLabel(type: BoardItem["type"]): string {
   }[type];
 }
 
-export function statusLabel(status: BoardItem["status"]): string {
+export function statusLabel(status: BoardItem["status"], locale: Locale = "zh-CN"): string {
+  if (locale === "en") {
+    return {
+      active: "Active",
+      done: "Done",
+      archived: "Archived",
+    }[status];
+  }
   return {
     active: "待处理",
     done: "已完成",
@@ -153,7 +228,15 @@ export function statusLabel(status: BoardItem["status"]): string {
   }[status];
 }
 
-export function sourceLabel(source: CompletionSource): string {
+export function sourceLabel(source: CompletionSource, locale: Locale = "zh-CN"): string {
+  if (locale === "en") {
+    return {
+      tablet: "Tablet",
+      voice: "Voice",
+      admin: "Admin",
+      feishu: "Feishu",
+    }[source];
+  }
   return {
     tablet: "平板",
     voice: "小爱",
@@ -162,11 +245,27 @@ export function sourceLabel(source: CompletionSource): string {
   }[source];
 }
 
-export function relativeAgoLabel(value: string | null, now: Date): string {
+export function relativeAgoLabel(
+  value: string | null,
+  now: Date,
+  locale: Locale = "zh-CN",
+): string {
   if (!value) return "";
   const dt = new Date(value);
   if (Number.isNaN(dt.getTime())) return "";
   const diffMin = Math.floor((now.getTime() - dt.getTime()) / 60_000);
+  if (locale === "en") {
+    if (diffMin < 1) return "just now";
+    if (diffMin < 60) return `${diffMin}m ago`;
+    const hours = Math.floor(diffMin / 60);
+    const mins = diffMin % 60;
+    if (hours < 24) {
+      return mins > 0 ? `${hours}h ${mins}m ago` : `${hours}h ago`;
+    }
+    const days = Math.floor(hours / 24);
+    if (days === 1) return `Yesterday ${formatTime(value)}`;
+    return `${days}d ago`;
+  }
   if (diffMin < 1) return "刚刚";
   if (diffMin < 60) return `${diffMin}分钟前`;
   const hours = Math.floor(diffMin / 60);
@@ -188,7 +287,21 @@ export function isoToLocalInput(value: string | null): string {
   )}:${pad2(date.getMinutes())}`;
 }
 
-export function emptyRecurrenceHint(type: RecurrenceType): string {
+export function emptyRecurrenceHint(type: RecurrenceType, locale: Locale = "zh-CN"): string {
+  if (locale === "en") {
+    switch (type) {
+      case "weekly":
+        return "e.g. 1,3,5 (Mon, Wed, Fri)";
+      case "monthly":
+        return "e.g. 15";
+      case "yearly":
+        return "e.g. 05-20";
+      case "interval_days":
+        return "e.g. 3";
+      default:
+        return "";
+    }
+  }
   switch (type) {
     case "weekly":
       return "例如 1,3,5（周一、三、五）";

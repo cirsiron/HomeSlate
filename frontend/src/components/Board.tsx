@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { api } from "../api";
+import { useLocale } from "../i18n";
+import type { Locale } from "../i18n";
 import { useLiveSync } from "../hooks/useLiveSync";
 import { AlbumImportButton } from "./AlbumImportButton";
 import type { Theme } from "../theme";
@@ -228,6 +230,7 @@ function HomeMomentsGallery({
   isEmptyChecklist: boolean;
   onAlbumChanged: () => Promise<void>;
 }) {
+  const { tr } = useLocale();
   const isDark = theme === "night";
   const photos = album.photos;
   const hasPhotos = photos.length > 0;
@@ -286,12 +289,17 @@ function HomeMomentsGallery({
   };
 
   const titleText =
-    scene === "album" && currentPhoto ? "家庭相册" : activeArtMeta.subtitle;
+    scene === "album" && currentPhoto
+      ? tr("家庭相册", "Family Album")
+      : activeArtMeta.subtitle;
   const subText = isEmptyChecklist
-    ? "常驻清单已清空，享受惬意居家时光"
+    ? tr("常驻清单已清空，享受惬意居家时光", "Checklist clear — enjoy the calm")
     : scene === "album" && hasPhotos
-      ? `${photos.length} 张照片 · 每 ${album.interval_seconds} 秒轮换`
-      : "居家瞬间 · 暖调画廊";
+      ? tr(
+          `${photos.length} 张照片 · 每 ${album.interval_seconds} 秒轮换`,
+          `${photos.length} photos · every ${album.interval_seconds}s`,
+        )
+      : tr("居家瞬间 · 暖调画廊", "Home Moments · Gallery");
 
   return (
     <div className="moments-frame">
@@ -442,7 +450,7 @@ function HomeMomentsGallery({
                 className={scene === "album" ? "is-active" : ""}
                 onClick={() => handleSelectScene("album")}
               >
-                相册
+                {tr("相册", "Album")}
               </button>
             )}
             {ART_SCENES.map((s) => (
@@ -454,7 +462,10 @@ function HomeMomentsGallery({
                 className={scene === s.id ? "is-active" : ""}
                 onClick={() => handleSelectScene(s.id)}
               >
-                {s.label}
+                {tr(
+                  s.label,
+                  s.id === "ginkgo" ? "Ginkgo" : s.id === "hills" ? "Hills" : "Cove",
+                )}
               </button>
             ))}
           </div>
@@ -463,10 +474,10 @@ function HomeMomentsGallery({
             type="button"
             className="moments-album-trigger"
             onClick={() => setShowChooser((current) => !current)}
-            aria-label="管理家庭相册图片"
-            title="导入家庭相册"
+            aria-label={tr("管理家庭相册图片", "Manage album photos")}
+            title={tr("导入家庭相册", "Import photos")}
           >
-            {showChooser ? "收起" : "导入"}
+            {showChooser ? tr("收起", "Close") : tr("导入", "Import")}
           </button>
         </div>
       </div>
@@ -496,30 +507,37 @@ function HomeMomentsGallery({
 // 倒计时辅助函数与卡片
 // ============================================================================
 
-function countdownParts(item: BoardItem): {
+function countdownParts(item: BoardItem, locale: Locale = "zh-CN"): {
   prefix: string;
   number: string;
   unit: string;
 } {
   const days = item.days_delta;
   if (days === null) return { prefix: "", number: "—", unit: "" };
-  if (days === 0) return { prefix: "", number: "今天", unit: "" };
-  const absolute = Math.abs(days).toLocaleString("zh-CN");
+  if (days === 0) return { prefix: "", number: locale === "en" ? "Today" : "今天", unit: "" };
+  const absolute = Math.abs(days).toLocaleString(locale === "en" ? "en-US" : "zh-CN");
   if (item.countdown_mode === "up") {
-    return { prefix: "已过", number: absolute, unit: "天" };
+    return {
+      prefix: locale === "en" ? "" : "已过",
+      number: absolute,
+      unit: locale === "en" ? "d ago" : "天",
+    };
   }
   return {
-    prefix: days > 0 ? "还有" : "已过",
+    prefix: locale === "en" ? (days > 0 ? "In" : "") : days > 0 ? "还有" : "已过",
     number: absolute,
-    unit: "天",
+    unit: locale === "en" ? (days > 0 ? "d" : "d ago") : "天",
   };
 }
 
-function countdownSubLabel(item: BoardItem): string {
+function countdownSubLabel(item: BoardItem, locale: Locale = "zh-CN"): string {
   if (item.target_date) {
-    return `${item.is_lunar ? "农历" : "公历"} ${formatDate(item.target_date)}`;
+    if (locale === "en") {
+      return `${item.is_lunar ? "Lunar " : ""}${formatDate(item.target_date, false, locale)}`;
+    }
+    return `${item.is_lunar ? "农历" : "公历"} ${formatDate(item.target_date, false, locale)}`;
   }
-  return item.countdown_text || "等待日期";
+  return item.countdown_text || (locale === "en" ? "TBD" : "等待日期");
 }
 
 function isCountdownUrgent(item: BoardItem): boolean {
@@ -546,7 +564,8 @@ function CountdownTile({
   item: BoardItem;
   onClick: () => void;
 }) {
-  const { prefix, number, unit } = countdownParts(item);
+  const { locale } = useLocale();
+  const { prefix, number, unit } = countdownParts(item, locale);
   const urgent = isCountdownUrgent(item);
   return (
     <button
@@ -563,7 +582,7 @@ function CountdownTile({
         <strong>{number}</strong>
         {unit && <span className="cd-tile-unit">{unit}</span>}
       </div>
-      <div className="cd-tile-sub">{countdownSubLabel(item)}</div>
+      <div className="cd-tile-sub">{countdownSubLabel(item, locale)}</div>
     </button>
   );
 }
@@ -571,20 +590,22 @@ function CountdownTile({
 function eventMeta(
   item: BoardItem,
   todayKey: string,
+  locale: Locale = "zh-CN",
 ): { label: string; overdue: boolean; dayKey: string | null } {
-  if (!item.due_at) return { label: "待定", overdue: false, dayKey: null };
+  if (!item.due_at) return { label: locale === "en" ? "TBD" : "待定", overdue: false, dayKey: null };
   const due = new Date(item.due_at);
   const key = dateKey(due);
   const time = formatTime(item.due_at);
   if (key < todayKey) {
+    const prefix = locale === "en" ? "Overdue" : "已逾期";
     return {
-      label: `已逾期 · ${shortWeekdayDate(item.due_at)}${time ? ` · ${time}` : ""}`,
+      label: `${prefix} · ${shortWeekdayDate(item.due_at, locale)}${time ? ` · ${time}` : ""}`,
       overdue: true,
       dayKey: key,
     };
   }
   return {
-    label: `${shortWeekdayDate(item.due_at)}${time ? ` · ${time}` : ""}`,
+    label: `${shortWeekdayDate(item.due_at, locale)}${time ? ` · ${time}` : ""}`,
     overdue: false,
     dayKey: key,
   };
@@ -710,6 +731,7 @@ export function Board({
   theme: Theme;
   onToggleTheme: () => void;
 }) {
+  const { locale, isEn, toggleLocale, tr } = useLocale();
   const [board, setBoard] = useState<BoardResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [clock, setClock] = useState(new Date());
@@ -792,8 +814,11 @@ export function Board({
         const result = await api.completeItem(item.id, "tablet");
         if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
         const toastMsg = result.item.keep_active_on_complete
-          ? `已记下「${item.title}」· 今日第 ${result.item.today_count} 次`
-          : `${messagePrefix}「${item.title}」`;
+          ? tr(
+              `已记下「${item.title}」· 今日第 ${result.item.today_count} 次`,
+              `Logged "${item.title}" · #${result.item.today_count} today`,
+            )
+          : tr(`${messagePrefix}「${item.title}」`, `Completed "${item.title}"`);
         setToast({
           token: result.undo_token,
           message: toastMsg,
@@ -912,22 +937,22 @@ export function Board({
     clock.getMinutes(),
   ).padStart(2, "0")}`;
   const todayDateObj = parseDateKey(todayKey);
-  const lunarText = lunarDateLabel(todayDateObj);
-  const termText = board.next_solar_term
+  const lunarText = isEn ? "" : lunarDateLabel(todayDateObj);
+  const termText = !isEn && board.next_solar_term
     ? board.next_solar_term.days_away === 0
       ? board.next_solar_term.name
       : board.next_solar_term.days_away <= 7
         ? `${board.next_solar_term.days_away}天后${board.next_solar_term.name}`
         : ""
     : "";
-  const dateLine = `${formatDate(todayKey)} ${weekdayLabel(todayDateObj)}${
+  const dateLine = `${formatDate(todayKey, false, locale)} ${weekdayLabel(todayDateObj, locale)}${
     lunarText ? ` · ${lunarText}` : ""
   }${termText ? ` · ${termText}` : ""}`;
   const calendarMetaMap = new Map(
     (board.calendar_days ?? []).map((entry) => [entry.date, entry]),
   );
   const isDaytime = clock.getHours() >= 6 && clock.getHours() < 18;
-  const greeting = greetingForHour(clock.getHours());
+  const greeting = greetingForHour(clock.getHours(), locale);
 
   const countdownCards = board.countdowns.slice(0, 2);
   const isChecklistEmpty = board.lists.length === 0;
@@ -969,12 +994,12 @@ export function Board({
                 </span>
                 <p>
                   {visibleWeatherAlert.title}
-                  <small> · 早间天气关怀</small>
+                  <small> · {tr("早间天气关怀", "Morning weather alert")}</small>
                 </p>
                 <button
                   type="button"
                   onClick={() => hideHighlight(visibleWeatherAlert.id)}
-                  aria-label="关闭天气提醒"
+                  aria-label={tr("关闭天气提醒", "Dismiss weather alert")}
                 >
                   <XIcon size={15} />
                 </button>
@@ -1075,7 +1100,7 @@ export function Board({
                       {isDaytime ? <SunIcon size={20} /> : <MoonIcon size={18} />}
                     </span>
                     <strong>{greeting}</strong>
-                    <span>家庭看板</span>
+                    <span>{tr("家庭看板", "Family Board")}</span>
                   </div>
                 )}
 
@@ -1083,18 +1108,31 @@ export function Board({
                   {!connected && (
                     <span
                       className="offline-pill"
-                      title="SSE 实时连接已断开，正在自动重连"
+                      title={tr("SSE 实时连接已断开，正在自动重连", "Disconnected — reconnecting")}
                     >
                       <WifiOffIcon size={12} />
-                      离线
+                      {tr("离线", "Offline")}
                     </span>
                   )}
                   <button
                     type="button"
+                    className="hero-icon-btn hero-lang-btn"
+                    onClick={toggleLocale}
+                    title={tr("Switch to English", "切换为中文")}
+                    aria-label={tr("切换语言", "Switch language")}
+                  >
+                    {isEn ? "中" : "EN"}
+                  </button>
+                  <button
+                    type="button"
                     className="hero-icon-btn"
                     onClick={onToggleTheme}
-                    title={theme === "night" ? "切换微暖杏浅色" : "切换夜间暗色"}
-                    aria-label="切换主题"
+                    title={
+                      theme === "night"
+                        ? tr("切换微暖杏浅色", "Switch to light mode")
+                        : tr("切换夜间暗色", "Switch to night mode")
+                    }
+                    aria-label={tr("切换主题", "Toggle theme")}
                   >
                     {theme === "night" ? (
                       <SunIcon size={17} />
@@ -1105,8 +1143,8 @@ export function Board({
                   <a
                     className="hero-icon-btn"
                     href="/admin"
-                    aria-label="打开管理后台"
-                    title="管理后台"
+                    aria-label={tr("打开管理后台", "Open admin console")}
+                    title={tr("管理后台", "Admin console")}
                   >
                     <SlidersHorizontalIcon size={17} />
                   </a>
@@ -1144,7 +1182,7 @@ export function Board({
                         hasEvent ? "，有安排" : ""
                       }`}
                     >
-                      {dayMeta?.badge && (
+                      {!isEn && dayMeta?.badge && (
                         <span
                           className={`hero-day-badge ${
                             dayMeta.badge === "班" ? "is-work" : "is-rest"
@@ -1153,7 +1191,7 @@ export function Board({
                           {dayMeta.badge}
                         </span>
                       )}
-                      <span className="hero-day-week">{weekdayLabel(day)}</span>
+                      <span className="hero-day-week">{weekdayLabel(day, locale)}</span>
                       <strong className="hero-day-num">{day.getDate()}</strong>
                       <i className="hero-day-dot" aria-hidden="true" />
                     </button>
@@ -1165,14 +1203,14 @@ export function Board({
             {/* 左下：纪念日与倒计时卡片 */}
             <section className="board-card countdowns-panel">
               <div className="card-heading">
-                <h2>纪念日与倒计时</h2>
+                <h2>{tr("纪念日与倒计时", "Countdowns")}</h2>
                 {board.countdowns.length > 0 && (
                   <button
                     type="button"
                     className="card-link-btn"
                     onClick={() => setCountdownOpen(true)}
                   >
-                    查看全部
+                    {tr("查看全部", "View all")}
                     <ChevronRightIcon size={14} />
                   </button>
                 )}
@@ -1181,8 +1219,13 @@ export function Board({
               {board.countdowns.length === 0 ? (
                 <a className="countdowns-empty" href="/admin">
                   <SparkIcon size={20} />
-                  <strong>暂无纪念日或倒计时</strong>
-                  <span>对小爱说“看板记一下，农历八月十五爸爸生日”</span>
+                  <strong>{tr("暂无纪念日或倒计时", "No countdowns yet")}</strong>
+                  <span>
+                    {tr(
+                      "对小爱说“看板记一下，农历八月十五爸爸生日”",
+                      "Add birthdays or important milestones in Admin",
+                    )}
+                  </span>
                 </a>
               ) : (
                 <div className="countdowns-grid">
@@ -1196,11 +1239,11 @@ export function Board({
                   {countdownCards.length === 1 && (
                     <a className="cd-tile cd-tile-add" href="/admin">
                       <div className="cd-tile-head">
-                        <span>添加更多</span>
+                        <span>{tr("添加更多", "Add more")}</span>
                         <ChevronRightIcon size={14} />
                       </div>
                       <div className="cd-add-copy">
-                        生日、纪念日与重要倒计时
+                        {tr("生日、纪念日与重要倒计时", "Birthdays & key milestones")}
                       </div>
                     </a>
                   )}
@@ -1215,24 +1258,26 @@ export function Board({
             <section className="board-card schedule-panel">
               {/* 区块 1：今日安排 */}
               <div className="card-heading">
-                <h2>今日安排</h2>
+                <h2>{tr("今日安排", "Today")}</h2>
                 <div className="card-heading-meta">
                   <span>
                     {todayEvents.length > 0
-                      ? `${todayEvents.length} 项待办`
+                      ? tr(`${todayEvents.length} 项待办`, `${todayEvents.length} pending`)
                       : completedToday.length > 0
-                        ? "待办已清空"
-                        : "今日已全部完成"}
+                        ? tr("待办已清空", "All clear")
+                        : tr("今日已全部完成", "All done")}
                   </span>
                   {completedToday.length > 0 && (
                     <button
                       type="button"
                       className="done-count-pill"
                       onClick={() => setLogsOpen(true)}
-                      title="查看今日全部已完成记录"
+                      title={tr("查看今日全部已完成记录", "View all completed today")}
                     >
                       <CheckIcon size={11} strokeWidth={2.8} />
-                      <span>{completedToday.length} 项已做</span>
+                      <span>
+                        {tr(`${completedToday.length} 项已做`, `${completedToday.length} done`)}
+                      </span>
                     </button>
                   )}
                 </div>
@@ -1241,15 +1286,18 @@ export function Board({
               <div className="today-list">
                 {todayEvents.length === 0 ? (
                   <div className="schedule-empty">
-                    今天没有安排，享受空闲时光
+                    {tr("今天没有安排，享受空闲时光", "Nothing scheduled — enjoy your day")}
                   </div>
                 ) : (
                   todayEvents.map((item) => {
                     const lastAt = item.last_completed_at;
                     const careSub = item.keep_active_on_complete
                       ? lastAt
-                        ? `上次 ${formatTime(lastAt)} · ${relativeAgoLabel(lastAt, clock)}`
-                        : "多次计次 · 长按 0.5 秒记一次"
+                        ? tr(
+                            `上次 ${formatTime(lastAt)} · ${relativeAgoLabel(lastAt, clock, locale)}`,
+                            `Last ${formatTime(lastAt)} · ${relativeAgoLabel(lastAt, clock, locale)}`,
+                          )
+                        : tr("多次计次 · 长按 0.5 秒记一次", "Multi-dose · hold 0.5s to log")
                       : null;
                     return (
                       <LongPressRow
@@ -1259,15 +1307,15 @@ export function Board({
                         }`}
                         label={
                           item.keep_active_on_complete
-                            ? `长按 0.5 秒记录一次：${item.title}`
-                            : `长按 0.5 秒完成：${item.title}`
+                            ? tr(`长按 0.5 秒记录一次：${item.title}`, `Hold 0.5s to log: ${item.title}`)
+                            : tr(`长按 0.5 秒完成：${item.title}`, `Hold 0.5s to complete: ${item.title}`)
                         }
                         disabled={completingId === item.id}
                         onComplete={() => void handleComplete(item, "已完成")}
                       >
                         <div className="today-row-main">
                           <span className="today-row-time">
-                            {formatTime(item.due_at) || "全天"}
+                            {formatTime(item.due_at) || tr("全天", "All day")}
                           </span>
                           <div className="today-row-copy">
                             <span className="today-row-title">{item.title}</span>
@@ -1278,12 +1326,14 @@ export function Board({
                         </div>
                         {item.keep_active_on_complete ? (
                           <span className="soft-tag sage">
-                            {item.today_count > 0 ? `今日 ${item.today_count} 次` : "计次"}
+                            {item.today_count > 0
+                              ? tr(`今日 ${item.today_count} 次`, `${item.today_count}x today`)
+                              : tr("计次", "Log")}
                           </span>
                         ) : (
                           item.is_recurring && (
                             <span className="soft-tag accent">
-                              {recurrenceLabel(item)}
+                              {recurrenceLabel(item, locale)}
                             </span>
                           )
                         )}
@@ -1297,13 +1347,15 @@ export function Board({
               {completedToday.length > 0 && (
                 <div className="done-today-section">
                   <div className="done-today-head">
-                    <span className="done-today-label">今日已完成</span>
+                    <span className="done-today-label">
+                      {tr("今日已完成", "Completed today")}
+                    </span>
                     <button
                       type="button"
                       className="done-today-more"
                       onClick={() => setLogsOpen(true)}
                     >
-                      查看全部 {completedToday.length} 条
+                      {tr(`查看全部 ${completedToday.length} 条`, `View all ${completedToday.length}`)}
                       <ChevronRightIcon size={13} />
                     </button>
                   </div>
@@ -1323,13 +1375,13 @@ export function Board({
                           <span className="done-today-note">{log.note}</span>
                         )}
                         <span className="done-today-source">
-                          {sourceLabel(log.source)}
+                          {sourceLabel(log.source, locale)}
                         </span>
                         <span className="done-today-time">
                           {formatTime(log.completed_at)}
                         </span>
                         <span className="done-today-ago">
-                          {relativeAgoLabel(log.completed_at, clock)}
+                          {relativeAgoLabel(log.completed_at, clock, locale)}
                         </span>
                       </button>
                     ))}
@@ -1340,27 +1392,31 @@ export function Board({
               {/* 柔和分割线 + 区块 2：即将到来 */}
               <div className="upcoming-section">
                 <div className="upcoming-section-head">
-                  <h3>即将到来</h3>
+                  <h3>{tr("即将到来", "Upcoming")}</h3>
                   {isSelectedUpcomingDay && (
                     <button
                       type="button"
                       className="filter-clear-btn"
                       onClick={() => setSelectedDay(null)}
                     >
-                      取消日期筛选
+                      {tr("取消日期筛选", "Clear filter")}
                     </button>
                   )}
                 </div>
 
                 {upcomingEvents.length === 0 ? (
-                  <p className="upcoming-empty">未来 7 天暂无其他安排</p>
+                  <p className="upcoming-empty">
+                    {tr("未来 7 天暂无其他安排", "Nothing else in the next 7 days")}
+                  </p>
                 ) : (
                   <div className="upcoming-list">
                     {!selectedDayHasUpcoming && (
-                      <p className="upcoming-empty">所选日期暂无安排</p>
+                      <p className="upcoming-empty">
+                        {tr("所选日期暂无安排", "No events on selected day")}
+                      </p>
                     )}
                     {upcomingEvents.map((item) => {
-                      const meta = eventMeta(item, todayKey);
+                      const meta = eventMeta(item, todayKey, locale);
                       const isHighlighted =
                         isSelectedUpcomingDay && meta.dayKey === selectedDay;
                       const isDimmed =
@@ -1387,7 +1443,7 @@ export function Board({
                           </div>
                           {item.is_recurring && (
                             <span className="soft-tag muted">
-                              {recurrenceLabel(item)}
+                              {recurrenceLabel(item, locale)}
                             </span>
                           )}
                         </div>
@@ -1402,9 +1458,14 @@ export function Board({
             <section className="board-card moments-panel">
               <div className="card-heading">
                 <div className="card-heading-group">
-                  <h2>{showPhotoView ? "居家瞬间" : "常驻清单"}</h2>
+                  <h2>{showPhotoView ? tr("居家瞬间", "Moments") : tr("常驻清单", "Checklist")}</h2>
                   {!showPhotoView && (
-                    <span className="card-count">{board.lists.length} 项</span>
+                    <span className="card-count">
+                      {tr(
+                        `${board.lists.length} 项`,
+                        `${board.lists.length} ${board.lists.length === 1 ? "item" : "items"}`,
+                      )}
+                    </span>
                   )}
                 </div>
 
@@ -1417,12 +1478,12 @@ export function Board({
                     {showPhotoView ? (
                       <>
                         <ListTodoIcon size={14} />
-                        返回清单 ({board.lists.length})
+                        {tr(`返回清单 (${board.lists.length})`, `List (${board.lists.length})`)}
                       </>
                     ) : (
                       <>
                         <ImageIcon size={14} />
-                        居家瞬间
+                        {tr("居家瞬间", "Moments")}
                       </>
                     )}
                   </button>
@@ -1441,10 +1502,13 @@ export function Board({
                   {board.lists.map((item) => {
                     const metaText = item.keep_active_on_complete
                       ? item.last_completed_at
-                        ? `上次 ${formatTime(item.last_completed_at)} · 今日 ${item.today_count} 次`
-                        : "多次计次"
+                        ? tr(
+                            `上次 ${formatTime(item.last_completed_at)} · 今日 ${item.today_count} 次`,
+                            `Last ${formatTime(item.last_completed_at)} · ${item.today_count}x today`,
+                          )
+                        : tr("多次计次", "Multi-dose")
                       : item.is_recurring
-                        ? recurrenceLabel(item)
+                        ? recurrenceLabel(item, locale)
                         : "";
                     return (
                       <LongPressRow
@@ -1452,8 +1516,8 @@ export function Board({
                         className="checklist-tile"
                         label={
                           item.keep_active_on_complete
-                            ? `长按 0.5 秒记录一次：${item.title}`
-                            : `长按 0.5 秒完成：${item.title}`
+                            ? tr(`长按 0.5 秒记录一次：${item.title}`, `Hold 0.5s to log: ${item.title}`)
+                            : tr(`长按 0.5 秒完成：${item.title}`, `Hold 0.5s to complete: ${item.title}`)
                         }
                         disabled={completingId === item.id}
                         onComplete={() => void handleComplete(item, "已划掉")}
@@ -1481,7 +1545,7 @@ export function Board({
             <span>{toast.message}</span>
             <button type="button" onClick={() => void handleUndo()}>
               <RotateCcwIcon size={14} />
-              撤销
+              {tr("撤销", "Undo")}
             </button>
           </div>
           <div className="undo-toast-track" aria-hidden="true">
@@ -1505,18 +1569,18 @@ export function Board({
             onClick={(event) => event.stopPropagation()}
           >
             <div className="countdown-modal-header">
-              <h3>纪念日与倒计时</h3>
+              <h3>{tr("纪念日与倒计时", "Countdowns")}</h3>
               <button
                 type="button"
                 onClick={() => setCountdownOpen(false)}
-                aria-label="关闭"
+                aria-label={tr("关闭", "Close")}
               >
                 <XIcon size={20} />
               </button>
             </div>
             <div className="countdown-modal-grid">
               {board.countdowns.map((item) => {
-                const { prefix, number, unit } = countdownParts(item);
+                const { prefix, number, unit } = countdownParts(item, locale);
                 const urgent = isCountdownUrgent(item);
                 return (
                   <div
@@ -1533,7 +1597,7 @@ export function Board({
                       {unit && <span>{unit}</span>}
                     </div>
                     <div className="countdown-modal-sub">
-                      {countdownSubLabel(item)}
+                      {countdownSubLabel(item, locale)}
                     </div>
                   </div>
                 );
@@ -1558,28 +1622,34 @@ export function Board({
           >
             <div className="countdown-modal-header">
               <div>
-                <h3>今日已完成记录</h3>
+                <h3>{tr("今日已完成记录", "Completed today")}</h3>
                 <p className="logs-modal-sub">
-                  {formatDate(todayKey)} · 共 {completedToday.length} 条记录（可在管理后台补录或修改时间）
+                  {formatDate(todayKey, false, locale)} ·{" "}
+                  {tr(
+                    `共 ${completedToday.length} 条记录（可在管理后台补录或修改时间）`,
+                    `${completedToday.length} entries (edit or backfill in Admin)`,
+                  )}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setLogsOpen(false)}
-                aria-label="关闭"
+                aria-label={tr("关闭", "Close")}
               >
                 <XIcon size={20} />
               </button>
             </div>
             {completedToday.length === 0 ? (
-              <div className="logs-modal-empty">今天还没有已完成记录</div>
+              <div className="logs-modal-empty">
+                {tr("今天还没有已完成记录", "Nothing completed yet today")}
+              </div>
             ) : (
               <div className="logs-modal-list">
                 {completedToday.map((log) => (
                   <div className="logs-modal-row" key={log.id}>
                     <div className="logs-modal-time">
                       <strong>{formatTime(log.completed_at)}</strong>
-                      <span>{relativeAgoLabel(log.completed_at, clock)}</span>
+                      <span>{relativeAgoLabel(log.completed_at, clock, locale)}</span>
                     </div>
                     <span className="logs-modal-dot" aria-hidden="true">
                       <CheckIcon size={12} strokeWidth={2.8} />
@@ -1588,10 +1658,10 @@ export function Board({
                       <div className="logs-modal-title-line">
                         <strong>{log.item_title}</strong>
                         <span className="soft-tag muted">
-                          {typeLabel(log.item_type)}
+                          {typeLabel(log.item_type, locale)}
                         </span>
                         <span className="soft-tag sage">
-                          {sourceLabel(log.source)}
+                          {sourceLabel(log.source, locale)}
                         </span>
                       </div>
                       {log.note && (

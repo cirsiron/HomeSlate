@@ -1,8 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
+import { api } from "./api";
 import { Admin } from "./components/Admin";
 import { Board } from "./components/Board";
 import { DownloadIcon } from "./components/Icons";
 import { XIcon } from "./components/Icons";
+import {
+  hasStoredLocaleOverride,
+  normalizeLocale,
+  useLocale,
+} from "./i18n";
 import {
   applyTheme,
   clearThemeQueryParam,
@@ -47,6 +53,7 @@ function shouldSuppressInstallPrompt(): boolean {
 }
 
 export default function App() {
+  const { tr, setLocale } = useLocale();
   const [admin, setAdmin] = useState(isAdminRoute);
   const [theme, setTheme] = useState<Theme>(() => resolveTheme(readStoredTheme()));
   const [updateReady, setUpdateReady] = useState(false);
@@ -58,6 +65,17 @@ export default function App() {
     }) | null
   >(null);
   const [installVisible, setInstallVisible] = useState(false);
+
+  useEffect(() => {
+    if (hasStoredLocaleOverride()) return;
+    void api
+      .health()
+      .then((res) => {
+        const serverLocale = normalizeLocale(res.locale);
+        if (serverLocale) setLocale(serverLocale, false);
+      })
+      .catch(() => undefined);
+  }, [setLocale]);
 
   useEffect(() => {
     const onPopState = () => setAdmin(isAdminRoute());
@@ -233,19 +251,28 @@ export default function App() {
     <>
       <Board theme={theme} onToggleTheme={toggleTheme} />
       {installVisible && installPrompt && (
-        <div className="pwa-prompt" role="dialog" aria-label="安装 HomeSlate">
+        <div
+          className="pwa-prompt"
+          role="dialog"
+          aria-label={tr("安装 HomeSlate", "Install HomeSlate")}
+        >
           <div className="pwa-prompt-copy">
-            <strong>安装 HomeSlate</strong>
-            <span>以独立窗口打开，离线时仍能看到看板外壳。</span>
+            <strong>{tr("安装 HomeSlate", "Install HomeSlate")}</strong>
+            <span>
+              {tr(
+                "以独立窗口打开，离线时仍能看到看板外壳。",
+                "Open in a standalone window with offline shell support.",
+              )}
+            </span>
           </div>
           <div className="pwa-prompt-actions">
             <button
               type="button"
               className="ghost-button"
               onClick={dismissInstall}
-              aria-label="暂不安装"
+              aria-label={tr("暂不安装", "Not now")}
             >
-              暂不
+              {tr("暂不", "Later")}
             </button>
             <button
               type="button"
@@ -253,14 +280,14 @@ export default function App() {
               onClick={() => void triggerInstall()}
             >
               <DownloadIcon size={16} />
-              安装
+              {tr("安装", "Install")}
             </button>
           </div>
           <button
             type="button"
             className="pwa-close"
             onClick={dismissInstall}
-            aria-label="关闭安装提示"
+            aria-label={tr("关闭安装提示", "Dismiss install prompt")}
           >
             <XIcon size={16} />
           </button>
@@ -268,17 +295,17 @@ export default function App() {
       )}
       {updateReady && (
         <div className="pwa-update" role="status">
-          <span>新版本已就绪</span>
+          <span>{tr("新版本已就绪", "Update available")}</span>
           <button type="button" className="ghost-button" onClick={applyUpdate}>
-            立即更新
+            {tr("立即更新", "Reload")}
           </button>
           <button
             type="button"
             className="ghost-button"
             onClick={() => setUpdateReady(false)}
-            aria-label="稍后更新"
+            aria-label={tr("稍后更新", "Dismiss update")}
           >
-            稍后
+            {tr("稍后", "Later")}
           </button>
         </div>
       )}

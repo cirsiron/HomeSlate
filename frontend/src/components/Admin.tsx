@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { api } from "../api";
+import { useLocale } from "../i18n";
 import { useLiveSync } from "../hooks/useLiveSync";
 import { AlbumImportButton } from "./AlbumImportButton";
 import type { Theme } from "../theme";
@@ -298,6 +299,7 @@ function ItemDynamicFields({
   onChange: (next: FormState) => void;
   compact?: boolean;
 }) {
+  const { tr } = useLocale();
   const patch = (partial: Partial<FormState>) => onChange({ ...value, ...partial });
 
   const toggleWeekday = (day: string) => {
@@ -311,7 +313,7 @@ function ItemDynamicFields({
   return (
     <div className="adm-form-stack">
       {/* 类型 4 分段胶囊 */}
-      <div className="adm-seg-4" role="group" aria-label="事项类型">
+      <div className="adm-seg-4" role="group" aria-label={tr("事项类型", "Item type")}>
         {TYPE_OPTIONS.map((option) => (
           <button
             type="button"
@@ -329,7 +331,16 @@ function ItemDynamicFields({
               patch(next);
             }}
           >
-            {option.label}
+            {tr(
+              option.label,
+              option.value === "highlight"
+                ? "Alert"
+                : option.value === "event"
+                  ? "Event"
+                  : option.value === "list"
+                    ? "List"
+                    : "Countdown",
+            )}
           </button>
         ))}
       </div>
@@ -342,10 +353,10 @@ function ItemDynamicFields({
         onChange={(event) => patch({ title: event.target.value })}
         placeholder={
           value.type === "list"
-            ? "例如：买全脂牛奶、补货纸尿裤"
+            ? tr("例如：买全脂牛奶、补货纸尿裤", "e.g. Whole milk, diapers")
             : value.type === "countdown"
-              ? "例如：妈妈生日、结婚纪念日"
-              : "例如：周六上午带娃体检"
+              ? tr("例如：妈妈生日、结婚纪念日", "e.g. Mom's birthday, anniversary")
+              : tr("例如：周六上午带娃体检", "e.g. Pediatrician visit Sat morning")
         }
         autoFocus={!compact}
         required
@@ -356,7 +367,7 @@ function ItemDynamicFields({
         <>
           <div className="adm-grid-2">
             <label className="adm-field">
-              <span>日期时间</span>
+              <span>{tr("日期时间", "Date & time")}</span>
               <input
                 type="datetime-local"
                 className="adm-input adm-input-sm adm-tabular"
@@ -365,7 +376,7 @@ function ItemDynamicFields({
               />
             </label>
             <label className="adm-field">
-              <span>小爱播报时间（可选）</span>
+              <span>{tr("小爱播报时间（可选）", "Voice reminder (optional)")}</span>
               <input
                 type="time"
                 className="adm-input adm-input-sm adm-tabular"
@@ -376,7 +387,7 @@ function ItemDynamicFields({
           </div>
 
           <div className="adm-field">
-            <span>重复规则</span>
+            <span>{tr("重复规则", "Repeat")}</span>
             <div className="adm-chip-row">
               {RECURRENCE_OPTIONS.map((opt) => (
                 <button
@@ -387,7 +398,18 @@ function ItemDynamicFields({
                   }`}
                   onClick={() => patch({ recurrence_type: opt.value })}
                 >
-                  {opt.label}
+                  {tr(
+                    opt.label,
+                    opt.value === "none"
+                      ? "Once"
+                      : opt.value === "daily"
+                        ? "Daily"
+                        : opt.value === "weekly"
+                          ? "Weekly"
+                          : opt.value === "monthly"
+                            ? "Monthly"
+                            : "Interval",
+                  )}
                 </button>
               ))}
             </div>
@@ -560,7 +582,12 @@ function ItemDynamicFields({
               patch({ keep_active_on_complete: event.target.checked })
             }
           />
-          <span>一天多次记录（完成后不消失，适合喂奶 / 用药等高频看护）</span>
+          <span>
+            {tr(
+              "一天多次记录（完成后不消失，适合喂奶 / 用药等高频看护）",
+              "Multi-dose log (stays on board after each check-off)",
+            )}
+          </span>
         </label>
       )}
     </div>
@@ -574,6 +601,7 @@ export function Admin({
   theme: Theme;
   onToggleTheme: () => void;
 }) {
+  const { locale, isEn, toggleLocale, tr } = useLocale();
   const [activeTab, setActiveTab] = useState<AdminTab>("console");
   const [isRefreshing, setIsRefreshing] = useState(false);
 
@@ -1317,17 +1345,17 @@ export function Admin({
           <div className="adm-header-left">
             <a className="adm-back-pill" href="/">
               <ArrowLeftIcon size={14} />
-              <span>返回看板</span>
+              <span>{tr("返回看板", "Board")}</span>
             </a>
-            <h1>HomeSlate 控制台</h1>
+            <h1>{tr("HomeSlate 控制台", "HomeSlate Console")}</h1>
           </div>
 
-          <nav className="adm-tabs" role="tablist" aria-label="控制台视图">
+          <nav className="adm-tabs" role="tablist" aria-label={tr("控制台视图", "Console views")}>
             {(
               [
-                ["console", "事项控制台"],
-                ["album", "家庭相册"],
-                ["system", "系统与小爱"],
+                ["console", tr("事项控制台", "Items")],
+                ["album", tr("家庭相册", "Album")],
+                ["system", tr("系统与小爱", "System")],
               ] as Array<[AdminTab, string]>
             ).map(([id, label]) => (
               <button
@@ -1348,12 +1376,12 @@ export function Admin({
               <button
                 type="button"
                 className="adm-status-pill"
-                title="点击查看系统与小爱详情"
+                title={tr("点击查看系统与小爱详情", "View system details")}
                 onClick={() => setActiveTab("system")}
               >
                 <span className="adm-status-item">
                   <i className={health.scheduler_running ? "is-on" : ""} />
-                  调度器
+                  {tr("调度器", "Scheduler")}
                 </span>
                 <span className="adm-status-sep">·</span>
                 <span className="adm-status-item">
@@ -1368,17 +1396,31 @@ export function Admin({
                 <span className="adm-status-sep">·</span>
                 <span className="adm-status-item">
                   <i className={health.feishu_running ? "is-on" : ""} />
-                  飞书
+                  {tr("飞书", "Feishu")}
                 </span>
               </button>
             )}
 
             <button
               type="button"
+              className="adm-circle-btn adm-lang-btn"
+              onClick={toggleLocale}
+              aria-label={tr("切换语言", "Switch language")}
+              title={tr("Switch to English", "切换为中文")}
+            >
+              {isEn ? "中" : "EN"}
+            </button>
+
+            <button
+              type="button"
               className="adm-circle-btn"
               onClick={onToggleTheme}
-              aria-label="切换明暗主题"
-              title={theme === "night" ? "切换微暖杏浅色" : "切换夜间暗色"}
+              aria-label={tr("切换明暗主题", "Toggle theme")}
+              title={
+                theme === "night"
+                  ? tr("切换微暖杏浅色", "Switch to light mode")
+                  : tr("切换夜间暗色", "Switch to night mode")
+              }
             >
               {theme === "night" ? <SunIcon size={16} /> : <MoonIcon size={16} />}
             </button>
@@ -1418,9 +1460,11 @@ export function Admin({
                 <div className="adm-card-head">
                   <div className="adm-card-title">
                     <SparkIcon size={16} className="adm-terracotta-icon" />
-                    <h2>智能录入</h2>
+                    <h2>{tr("智能录入", "Smart Capture")}</h2>
                   </div>
-                  <span className="adm-hero-badge">LLM 解析 · 强 Schema 校验</span>
+                  <span className="adm-hero-badge">
+                    {tr("LLM 解析 · 强 Schema 校验", "LLM + Strict Schema")}
+                  </span>
                 </div>
 
                 <form onSubmit={(e) => void handleIngest(e)}>
@@ -1429,11 +1473,22 @@ export function Admin({
                     className="adm-hero-textarea"
                     value={ingestText}
                     onChange={(event) => setIngestText(event.target.value)}
-                    placeholder="直接说或粘贴：例如“周六上午10点带娃体检，提前1小时播报”或“农历八月十五妈妈生日”..."
+                    placeholder={tr(
+                      "直接说或粘贴：例如“周六上午10点带娃体检，提前1小时播报”或“农历八月十五妈妈生日”...",
+                      "Type or paste a notice, e.g. 'Pediatrician visit Sat 10am' or 'Buy milk & diapers'...",
+                    )}
                   />
 
                   <div className="adm-example-row">
-                    {AI_QUICK_EXAMPLES.map((example) => (
+                    {(isEn
+                      ? [
+                          "Pediatrician visit Fri 3pm",
+                          "Water plants Mon Wed Fri 8pm",
+                          "Mom's birthday Oct 12",
+                          "Buy milk and diapers",
+                        ]
+                      : AI_QUICK_EXAMPLES
+                    ).map((example) => (
                       <button
                         key={example}
                         type="button"
@@ -1483,7 +1538,7 @@ export function Admin({
                       onClick={() => aiFileInputRef.current?.click()}
                     >
                       <PaperclipIcon size={14} />
-                      <span>上传通知 / 药盒截图</span>
+                      <span>{tr("上传通知 / 药盒截图", "Upload notice / pill box")}</span>
                     </button>
 
                     <button
@@ -1495,7 +1550,11 @@ export function Admin({
                         size={14}
                         className={ingesting ? "adm-spin" : ""}
                       />
-                      <span>{ingesting ? "正在解析..." : "智能解析并上屏"}</span>
+                      <span>
+                        {ingesting
+                          ? tr("正在解析...", "Parsing...")
+                          : tr("智能解析并上屏", "Parse & add")}
+                      </span>
                     </button>
                   </div>
                 </form>
@@ -1514,18 +1573,23 @@ export function Admin({
                 <div className="adm-card-head">
                   <div className="adm-card-title">
                     <PlusIcon size={16} className="adm-sage-icon" />
-                    <h2>手动新建</h2>
+                    <h2>{tr("手动新建", "Add Item")}</h2>
                   </div>
-                  <span className="adm-card-sub">确定性直写 SQLite</span>
+                  <span className="adm-card-sub">
+                    {tr("确定性直写 SQLite", "Direct write to SQLite")}
+                  </span>
                 </div>
 
                 {/* 内置采购与长周期模板（默认收起 + 用户可自定义替换） */}
                 <div className="adm-tpl-box">
                   <div className="adm-tpl-head">
                     <div className="adm-tpl-head-left">
-                      <strong>常用模板</strong>
+                      <strong>{tr("常用模板", "Templates")}</strong>
                       <span className="adm-tpl-count adm-tabular">
-                        {templates.shopping.length} 采购 · {templates.routines.length} 维护
+                        {tr(
+                          `${templates.shopping.length} 采购 · ${templates.routines.length} 维护`,
+                          `${templates.shopping.length} shopping · ${templates.routines.length} routines`,
+                        )}
                       </span>
                     </div>
                     <div className="adm-tpl-head-actions">
@@ -1535,7 +1599,7 @@ export function Admin({
                           className="adm-tpl-toggle is-subtle"
                           onClick={openTemplateEditor}
                         >
-                          编辑模板
+                          {tr("编辑模板", "Edit")}
                         </button>
                       )}
                       <button
@@ -1544,7 +1608,9 @@ export function Admin({
                         onClick={() => setTemplatesOpen((v) => !v)}
                         aria-expanded={templatesOpen}
                       >
-                        {templatesOpen ? "收起模板" : "展开模板"}
+                        {templatesOpen
+                          ? tr("收起模板", "Hide")
+                          : tr("展开模板", "Show")}
                       </button>
                     </div>
                   </div>
@@ -1638,7 +1704,11 @@ export function Admin({
                       disabled={adding}
                     >
                       <PlusIcon size={15} />
-                      <span>{adding ? "正在保存..." : "添加到看板"}</span>
+                      <span>
+                        {adding
+                          ? tr("正在保存...", "Saving...")
+                          : tr("添加到看板", "Add to board")}
+                      </span>
                     </button>
                   </div>
                 </form>
@@ -1649,9 +1719,9 @@ export function Admin({
             <section className="adm-card adm-console-right">
               <div className="adm-list-head">
                 <div className="adm-list-title-group">
-                  <h2>看板事项</h2>
+                  <h2>{tr("看板事项", "Items")}</h2>
                   <span className="adm-active-badge adm-tabular">
-                    {counts.all} 项活跃
+                    {tr(`${counts.all} 项活跃`, `${counts.all} active`)}
                   </span>
                 </div>
 
@@ -1661,22 +1731,22 @@ export function Admin({
                     type="text"
                     value={searchQuery}
                     onChange={(event) => setSearchQuery(event.target.value)}
-                    placeholder="搜索事项..."
+                    placeholder={tr("搜索事项...", "Search items...")}
                   />
                 </div>
               </div>
 
-              <div className="adm-filter-row" role="tablist" aria-label="事项筛选">
+              <div className="adm-filter-row" role="tablist" aria-label={tr("事项筛选", "Filter items")}>
                 {(
                   [
-                    ["all", "全部"],
-                    ["highlight", "强提醒"],
-                    ["event", "日程"],
-                    ["list", "清单"],
-                    ["countdown", "纪念日"],
-                    ["done", "已完成"],
-                    ["logs", "留痕记录"],
-                    ["archived", "已归档"],
+                    ["all", tr("全部", "All")],
+                    ["highlight", tr("强提醒", "Alerts")],
+                    ["event", tr("日程", "Events")],
+                    ["list", tr("清单", "Lists")],
+                    ["countdown", tr("纪念日", "Countdowns")],
+                    ["done", tr("已完成", "Done")],
+                    ["logs", tr("留痕记录", "Logs")],
+                    ["archived", tr("已归档", "Archived")],
                   ] as Array<[FilterKey, string]>
                 ).map(([key, label]) => (
                   <button
@@ -1864,12 +1934,12 @@ export function Admin({
                     const isArchived = item.status === "archived";
                     const dueLabel = item.due_at
                       ? item.is_lunar
-                        ? `农历 ${formatDate(item.due_at)}`
+                        ? `${tr("农历", "Lunar")} ${formatDate(item.due_at, false, locale)}`
                         : item.type === "countdown"
-                          ? formatDate(item.due_at, true)
-                          : `${formatDate(item.due_at)} ${formatTime(item.due_at)}`.trim()
+                          ? formatDate(item.due_at, true, locale)
+                          : `${formatDate(item.due_at, false, locale)} ${formatTime(item.due_at)}`.trim()
                       : item.target_date
-                        ? `${item.is_lunar ? "农历 " : ""}${formatDate(item.target_date)}`
+                        ? `${item.is_lunar ? `${tr("农历", "Lunar")} ` : ""}${formatDate(item.target_date, false, locale)}`
                         : null;
 
                     return (
@@ -1891,14 +1961,16 @@ export function Admin({
                                 {item.title}
                               </strong>
                               <span className={`adm-type-badge type-${item.type}`}>
-                                {typeLabel(item.type)}
+                                {typeLabel(item.type, locale)}
                               </span>
                               {item.is_lunar && (
-                                <span className="adm-mini-badge">农历</span>
+                                <span className="adm-mini-badge">
+                                  {tr("农历", "Lunar")}
+                                </span>
                               )}
                               {item.keep_active_on_complete && (
                                 <span className="adm-mini-badge is-sage">
-                                  多次计次
+                                  {tr("多次计次", "Multi-dose")}
                                 </span>
                               )}
                             </div>
@@ -1920,7 +1992,7 @@ export function Admin({
                                 {isDone && item.completed_at && (
                                   <span className="adm-meta-sage">
                                     <CheckIcon size={12} />
-                                    已完成 · {formatDate(item.completed_at)}{" "}
+                                    {tr("已完成", "Done")} · {formatDate(item.completed_at, false, locale)}{" "}
                                     {formatTime(item.completed_at)}
                                   </span>
                                 )}
@@ -1929,22 +2001,31 @@ export function Admin({
                                     <span className="adm-meta-sage">
                                       <CheckIcon size={12} />
                                       {item.last_completed_at
-                                        ? `上次 ${formatTime(item.last_completed_at)}`
+                                        ? `${tr("上次", "Last")} ${formatTime(item.last_completed_at)}`
                                         : ""}
                                       {item.today_count > 0
-                                        ? ` · 今日 ${item.today_count} 次`
+                                        ? tr(
+                                            ` · 今日 ${item.today_count} 次`,
+                                            ` · ${item.today_count}x today`,
+                                          )
                                         : ""}
                                     </span>
                                   )}
                                 {item.countdown_text && (
                                   <span className="adm-meta-terracotta">
-                                    {item.countdown_text}
+                                    {isEn && item.days_delta !== null
+                                      ? item.days_delta === 0
+                                        ? "Today"
+                                        : item.days_delta > 0
+                                          ? `In ${item.days_delta}d`
+                                          : `${Math.abs(item.days_delta)}d ago`
+                                      : item.countdown_text}
                                   </span>
                                 )}
                                 {item.is_recurring && (
                                   <span className="adm-meta-sage">
                                     <RepeatIcon size={12} />
-                                    {recurrenceLabel(item)}
+                                    {recurrenceLabel(item, locale)}
                                   </span>
                                 )}
                                 {item.remind_at && (
@@ -2022,9 +2103,9 @@ export function Admin({
                 </div>
                 <div>
                   <div className="adm-album-title-row">
-                    <h2>居家瞬间相册</h2>
+                    <h2>{tr("居家瞬间相册", "Family Album")}</h2>
                     <span className="adm-tabular">
-                      共 {album?.photos.length || 0} 张
+                      {tr(`共 ${album?.photos.length || 0} 张`, `${album?.photos.length || 0} photos`)}
                     </span>
                   </div>
                   <p>
@@ -2173,12 +2254,12 @@ export function Admin({
                   <div className="adm-card-head">
                     <div className="adm-card-title">
                       <VolumeIcon size={16} className="adm-terracotta-icon" />
-                      <h3>小爱语音触发与天气服务</h3>
+                      <h3>{tr("小爱语音触发与天气服务", "Voice & Weather Services")}</h3>
                     </div>
                     <span className="adm-card-sub">
                       {weather?.available
-                        ? `${weather.city || ""}${weather.district || ""} · ${weather.weather || ""} ${Math.round(weather.temperature ?? 0)}°`
-                        : "等待天气缓存"}
+                        ? `${weather.city || ""}${weather.district || ""} · ${weather.weather || ""} ${Math.round(weather.temperature ?? 0)}°${weather.unit || "C"}`
+                        : tr("等待天气缓存", "Waiting for weather cache")}
                     </span>
                   </div>
 
@@ -2272,11 +2353,23 @@ export function Admin({
                 {weather && (
                   <div className="adm-weather-meta adm-tabular">
                     <span>
-                      活跃时段：{weather.active_window}（每 {weather.refresh_minutes} 分钟）
+                      {tr(
+                        `天气源：${weather.provider === "open-meteo" ? "Open-Meteo" : "UAPI"} · 单位 °${weather.unit || "C"}`,
+                        `Provider: ${weather.provider === "open-meteo" ? "Open-Meteo" : "UAPI"} · °${weather.unit || "C"}`,
+                      )}
+                    </span>
+                    <span>
+                      {tr(
+                        `活跃时段：${weather.active_window}（每 ${weather.refresh_minutes} 分钟）`,
+                        `Active: ${weather.active_window} (every ${weather.refresh_minutes}m)`,
+                      )}
                     </span>
                     {weather.alert_window && (
                       <span>
-                        早间关怀：{weather.alert_window}（降温 ≥ {weather.alert_drop_c ?? 6}°C 或雨雪）
+                        {tr(
+                          `早间关怀：${weather.alert_window}（降温 ≥ ${weather.alert_drop_c ?? 6}°C 或雨雪）`,
+                          `Morning alert: ${weather.alert_window} (drop ≥ ${weather.alert_drop_c ?? 6}°C or precip)`,
+                        )}
                       </span>
                     )}
                     {weather.credits_remaining !== null && (
@@ -2284,15 +2377,25 @@ export function Admin({
                     )}
                     {weather.fetched_at && (
                       <span>
-                        上次同步：{formatDate(weather.fetched_at)} {formatTime(weather.fetched_at)}
+                        {tr("上次同步：", "Last sync: ")}
+                        {formatDate(weather.fetched_at, false, locale)} {formatTime(weather.fetched_at)}
                       </span>
                     )}
                     {briefingPreview && (
                       <span>
-                        晨间播报（{briefingPreview.time}{briefingPreview.enabled ? "" : " · 已关"}）：{briefingPreview.text}
+                        {tr(
+                          `晨间播报（${briefingPreview.time}${briefingPreview.enabled ? "" : " · 已关"}）：`,
+                          `Morning briefing (${briefingPreview.time}${briefingPreview.enabled ? "" : " · off"}): `,
+                        )}
+                        {briefingPreview.text}
                       </span>
                     )}
-                    <span>定位不准可在 .env 设 WEATHER_CITY / WEATHER_ADCODE</span>
+                    <span>
+                      {tr(
+                        "定位不准可在 .env 设 WEATHER_CITY / WEATHER_ADCODE",
+                        "Set WEATHER_CITY / WEATHER_LAT & WEATHER_LON in .env if location is inaccurate",
+                      )}
+                    </span>
                   </div>
                 )}
               </section>
