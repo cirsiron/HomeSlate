@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { IS_DEMO } from "../demo/config";
+import { onDemoChange } from "../demo/mockApi";
 
 export function useLiveSync(onChange: () => void) {
   const [connected, setConnected] = useState(false);
@@ -6,6 +8,11 @@ export function useLiveSync(onChange: () => void) {
   callbackRef.current = onChange;
 
   const connect = useCallback((): (() => void) => {
+    if (IS_DEMO) {
+      setConnected(true);
+      callbackRef.current();
+      return onDemoChange(() => callbackRef.current());
+    }
     let source: EventSource | null = null;
     let reconnectTimer: number | undefined;
     let watchdog: number | undefined;

@@ -1,3 +1,5 @@
+import { IS_DEMO } from "./demo/config";
+import { demoApi } from "./demo/mockApi";
 import type {
   AlbumImportResult,
   AlbumSettings,
@@ -52,7 +54,7 @@ export interface ItemQuery {
   include_archived?: boolean;
 }
 
-export const api = {
+const realApi = {
   getBoard(): Promise<BoardResponse> {
     return request<BoardResponse>("/api/board");
   },
@@ -298,4 +300,6 @@ export const api = {
     });
   },
 };
+
+export const api: typeof realApi = IS_DEMO ? (demoApi as typeof realApi) : realApi;
 

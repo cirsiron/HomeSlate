@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { api } from "../api";
+import { boardHref } from "../demo/config";
 import { useLocale } from "../i18n";
 import { useLiveSync } from "../hooks/useLiveSync";
 import { AlbumImportButton } from "./AlbumImportButton";
@@ -1363,7 +1364,7 @@ export function Admin({
       <header className="adm-header">
         <div className="adm-header-inner">
           <div className="adm-header-left">
-            <a className="adm-back-pill" href="/">
+            <a className="adm-back-pill" href={boardHref()}>
               <ArrowLeftIcon size={14} />
               <span>{tr("返回看板", "Board")}</span>
             </a>

@@ -7,6 +7,8 @@
 Keep the whole household in sync without learning prompts or opening an app —  
 speak to your smart speaker, drop a notification screenshot into chat, glance at the wall tablet, and long-press for 0.5 seconds to check things off.
 
+> **[▶ Try the Live Interactive Demo](https://cirsiron.github.io/HomeSlate/)** — explore both China & Global presets, long-press completion, and the 4-view `/admin` console right in your browser (local state only, no backend required).
+>
 > 🔌 Give an old tablet + Docker box a second life · 🏠 100% local data · 🛡️ Zero ads, calm design, deterministic safety guardrails
 
 ### Why a Family Agent instead of another Personal Agent?

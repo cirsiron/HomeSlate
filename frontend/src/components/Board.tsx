@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { api } from "../api";
+import { adminHref } from "../demo/config";
 import { useLocale } from "../i18n";
 import type { Locale } from "../i18n";
 import { useLiveSync } from "../hooks/useLiveSync";
@@ -1167,7 +1168,7 @@ export function Board({
                   </button>
                   <a
                     className="hero-icon-btn"
-                    href="/admin"
+                    href={adminHref()}
                     aria-label={tr("打开管理后台", "Open admin console")}
                     title={tr("管理后台", "Admin console")}
                   >
@@ -1242,7 +1243,7 @@ export function Board({
               </div>
 
               {board.countdowns.length === 0 ? (
-                <a className="countdowns-empty" href="/admin">
+                <a className="countdowns-empty" href={adminHref()}>
                   <SparkIcon size={20} />
                   <strong>{tr("暂无纪念日或倒计时", "No countdowns yet")}</strong>
                   <span>
@@ -1262,7 +1263,7 @@ export function Board({
                     />
                   ))}
                   {countdownCards.length === 1 && (
-                    <a className="cd-tile cd-tile-add" href="/admin">
+                    <a className="cd-tile cd-tile-add" href={adminHref()}>
                       <div className="cd-tile-head">
                         <span>{tr("添加更多", "Add more")}</span>
                         <ChevronRightIcon size={14} />
