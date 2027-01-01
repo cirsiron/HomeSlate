@@ -18,7 +18,7 @@ speak to your smart speaker, drop a notification screenshot into chat, glance at
 | **How info enters** | Opening an app & writing prompts | Voice commands / chat screenshots / `/admin` console & templates |
 | **Core value** | Individual typing efficiency | Lowering household coordination friction, missed doses, and nagging |
 | **Safety & bounds** | Hallucinations & accidental deletes | LLM handles semantic extraction only; recurrence/lunar/holidays run in deterministic code, with `complete_once` physically separated from `delete_rule` |
-| **Local ecosystem** | Generic cloud-first tooling | Local SQLite + Docker + `.ics` feed, plus built-in China ecosystem integrations (lunar calendar, holidays/makeup days, solar terms, Xiaoai via Songloft, Feishu bot, UAPI weather) |
+| **Local ecosystem** | Generic cloud-first tooling | Local SQLite + Docker + `.ics` feed/import, **bilingual UI (`en`/`zh-CN`)**, **UAPI & Open-Meteo (`°C`/`°F`)**, plus opt-in regional plugins (lunar calendar, holidays/makeup days, solar terms, Xiaoai via Songloft, Feishu bot, meal plan, kid chores) |
 
 ## UI Preview
 
@@ -65,17 +65,20 @@ speak to your smart speaker, drop a notification screenshot into chat, glance at
 ## Key Features
 
 ### Ambient Living Room Board (`/`)
-- **Zero-scroll 5:7 layout**: Clock, live weather, solar/lunar date & 24 solar terms, 7-day calendar strip with statutory holiday/makeup badges (`休`/`班`), countdowns, schedule, and checklist with light/night theme toggle.
-- **Proactive morning weather banner**: Detects major temperature drops (≥ `6°C` vs yesterday or tomorrow's forecast) and rain/snow during `06:00–12:00`, dismissible in one tap with zero extra API cost.
+- **Zero-scroll 5:7 layout**: Clock, live weather, solar/lunar date & 24 solar terms (via `calendar-cn` plugin), 7-day calendar strip with statutory holiday/makeup badges (`休`/`班`), countdowns, schedule, and checklist with light/night theme toggle.
+- **Bilingual UI (`en` / `zh-CN`)**: Live language switcher on both the board and `/admin` (`?lang=en` / `?lang=zh-CN`, persisted in `localStorage`), defaulting to `APP_LOCALE`.
+- **Proactive morning weather banner**: Detects major temperature drops (≥ `6°C` vs yesterday or tomorrow's forecast) and rain/snow during `06:00–12:00`, dismissible in one tap. Supports both **UAPI** (China) and **Open-Meteo** (global free, `°C`/`°F`).
+- **Opt-in global & family widgets**: Toggle **Weekly Meal Plan** (today's dinner pill + 7-day modal), **External `.ics` Calendar Import** (read-only Google / iCloud / Outlook / school feeds color-coded by member), and **Kid Chores & Rewards** (star tracking, **off by default** in the China preset) right from the Plugins tab.
 - **Completion logs & multi-dose tracking**: Compact "Completed Today" history with `HH:mm` timestamps, relative time, source tags (`Tablet` / `Voice` / `Admin` / `Feishu`), and a full-day timeline modal. Multi-dose items (baby feeding, fever meds) stay on the board and count doses in place.
 - **Long-press completion & undo**: Press any entire row for `0.5s` to complete with dual progress feedback (ring + row sweep) and a `5s` undo toast.
 - **Home Moments gallery**: Automatically rotates local family photos (default `10s`) when the checklist is cleared, or switches between 3 warm SVG scenes.
-- **Real-time SSE sync**: Board, console, voice, weather, and templates stay in sync instantly with heartbeat watchdog and auto-reconnect.
+- **Real-time SSE sync**: Board, console, plugins, voice, weather, and templates stay in sync instantly with heartbeat watchdog and auto-reconnect.
 
 ### Capture & Control (`/admin`)
-- **Three-view console**:
+- **Four-view console**:
   - **Items Console**: Multimodal smart capture (text, school notices, **medicine box photos**), dynamic form, **customizable templates** (collapsed by default — 1-click shopping items + pre-filled maintenance/care presets), completion log timeline with backfill/edit/revert.
   - **Family Album**: Batch/folder import to `./data/album` with adjustable rotation interval.
+  - **Plugins Center**: Microkernel registry with **3 one-click family presets** (`China Family`, `Global Family`, `Minimal Core`), toggles for 11 built-in plugins, and inline configuration for `.ics` feeds, weekly meal plans, and kid chores.
   - **System & Voice**: Service health, trigger-word cheatsheet, one-click Songloft Webhook check/register, morning briefing preview, weather cache stats, and `.ics` feed URL.
 - **Voice integration (Xiaoai via Songloft, optional)**: Supports **create**, **complete once**, **undo**, **explicit delete rule**, and **read-only queries** (*was X taken? / how many times today? / today's agenda / umbrella needed? / next holiday?*). Falls back to deterministic parsing when no LLM is configured.
 - **Feishu bot (optional)**: WebSocket long connection for text & image capture without exposing a public URL.
@@ -83,9 +86,37 @@ speak to your smart speaker, drop a notification screenshot into chat, glance at
 ### Automation & Engineering
 - **Morning voice briefing**: Optional daily spoken briefing (`08:30`) combining greeting, holiday/solar term, weather cooling/rain alert, and top event/countdown (idempotent, once per day).
 - **Deterministic core**: Recurrence rules, lunar conversion, solar terms, statutory holidays, countdowns, and completion logs all execute in deterministic code.
-- **Low-cost weather cache**: Anonymous UAPI weather fetches every `45 min` only during `07:00–23:00` and persists to `data/weather_cache.json`.
-- **Standard `.ics` feed**: Read-only calendar subscription at `/api/calendar.ics`.
+- **Low-cost global weather cache**: Supports anonymous **UAPI** (China-optimized) and **Open-Meteo** (global, free, no API key) with `°C`/`°F` output. Fetches every `45 min` only during `07:00–23:00` and persists to `data/weather_cache.json`.
+- **Standard `.ics` feed & import**: Export a read-only calendar subscription at `/api/calendar.ics`, and optionally sync up to 5 external `.ics` feeds (Google, iCloud, Outlook, school calendars) with member color coding.
 - **Single-container self-hosting**: Everything persists under `./data/`, with built-in PWA shell and automated daily backups.
+
+## Microkernel Plugin Registry & Presets
+
+HomeSlate ships with a lightweight `PluginHost` registry (persisted in `app_settings` and broadcast over SSE) so every household enables only the modules it wants. Switch presets or toggle individual plugins anytime in `/admin` → **Plugins**.
+
+### Family Presets
+
+| Preset | Enabled plugins | Best for |
+| --- | --- | --- |
+| **China Family (`china`, default)** | `calendar-cn`, `weather`, `care-logs`, `home-moments`, `templates`, `morning-briefing`, `voice-xiaoai`, `channel-feishu` | Multi-generational households in China (kid chores OFF by default to avoid friction) |
+| **Global Family (`global`)** | `weather`, `home-moments`, `templates`, `ics-import`, `meal-plan`, `kid-chores` | International households using Google/iCloud/Outlook calendars, dinner planning, and kid routines |
+| **Minimal Core (`minimal`)** | Core board only (events, checklist, countdowns) | Distraction-free wall calendar |
+
+### Built-in Plugins (11)
+
+| Plugin ID | Category | Default (`china`) | Description |
+| --- | --- | --- | --- |
+| `calendar-cn` | `locale` | ON | Lunar dates, 24 solar terms, and China statutory holiday/makeup badges (`休`/`班`) |
+| `weather` | `widget` | ON | UAPI / Open-Meteo weather with `°C`/`°F` and morning drop/rain banner |
+| `care-logs` | `widget` | ON | Timestamped completion logs & multi-dose tracking (`keep_active_on_complete`) |
+| `home-moments` | `widget` | ON | Local photo rotation or 3 warm SVG scenes when the checklist is clear |
+| `templates` | `productivity` | ON | Collapsible customizable 1-click shopping & long-cycle routine presets |
+| `morning-briefing` | `automation` | ON | Daily spoken summary combining weather, holidays/solar terms, and top events |
+| `voice-xiaoai` | `channel` | ON | Xiaoai voice commands, read-only queries, and TTS playback via Songloft |
+| `channel-feishu` | `channel` | ON | WebSocket long-connection bot for remote text, flyers, and medicine box photos |
+| `ics-import` | `calendar` | OFF | Sync read-only external `.ics` feeds with member color coding *(configurable)* |
+| `meal-plan` | `family` | OFF | Compact today's dinner pill + 7-day meal plan modal *(configurable)* |
+| `kid-chores` | `family` | OFF | Interactive kid routine checklist with star rewards *(configurable)* |
 
 ## Quick Start (Docker Recommended)
 
@@ -135,8 +166,9 @@ If you use Claude Code, Codex, Cursor, or Antigravity, paste the prompt in [READ
 
 All local settings live in `.env` (see [.env.example](.env.example), gitignored):
 
+- **Locale (`APP_LOCALE`)**: Default interface language (`zh-CN` or `en`). Users can override live via the UI switcher or `?lang=en` / `?lang=zh-CN`.
 - **LLM (`LLM_API_BASE` / `LLM_API_KEY` / `LLM_MODEL`)**: Any OpenAI-compatible multimodal endpoint. Optional — text capture falls back to deterministic rules when unset; image/medicine-box capture requires a multimodal model.
-- **Weather (`WEATHER_*`)**: Defaults to anonymous UAPI (`07:00–23:00`, every `45 min`). Set `WEATHER_CITY` or `WEATHER_ADCODE` if your server IP routes through a proxy. Morning proactive banner uses `WEATHER_ALERT_ENABLED=true`, `WEATHER_ALERT_DROP_C=6`, `WEATHER_ALERT_START_HOUR=6`, `WEATHER_ALERT_END_HOUR=12`.
+- **Weather (`WEATHER_*`)**: Choose `WEATHER_PROVIDER=uapi` (China-optimized, anonymous) or `WEATHER_PROVIDER=open-meteo` (global, free, no API key), plus `WEATHER_UNIT=C` or `F`. Set `WEATHER_CITY` / `WEATHER_ADCODE` (UAPI) or `WEATHER_LAT` / `WEATHER_LON` (Open-Meteo) for explicit location; fetches run every `45 min` during `07:00–23:00`. Morning proactive banner uses `WEATHER_ALERT_ENABLED=true`, `WEATHER_ALERT_DROP_C=6` (canonical `°C`), `WEATHER_ALERT_START_HOUR=6`, `WEATHER_ALERT_END_HOUR=12`.
 - **Morning briefing (`MORNING_BRIEFING_*`)**: `MORNING_BRIEFING_ENABLED=true`, `MORNING_BRIEFING_HOUR=8`, `MORNING_BRIEFING_MINUTE=30`.
 - **Songloft (`SONGLOFT_*`)**: Connects to MIoT plugin for Xiaoai conversation webhooks and TTS playback.
 - **Feishu (`FEISHU_*`)**: Optional WebSocket long-connection bot (`uv sync --extra feishu`).
@@ -181,8 +213,17 @@ Detailed step-by-step settings (including Xiaomi HyperOS / Android 14 permission
 | `GET` / `PUT` | `/api/album/settings` | Family album photos & rotation interval |
 | `POST` | `/api/album/photos` | Batch import local photos |
 | `DELETE` | `/api/album/photos/{id}` | Delete a photo |
+| `GET` | `/api/plugins` | List all built-in plugins, presets, and enabled state |
+| `PATCH` | `/api/plugins/{plugin_id}` | Toggle a plugin on or off (broadcasts SSE `plugins_changed`) |
+| `POST` | `/api/plugins/preset/{preset_id}` | Apply a family preset (`china`, `global`, `minimal`) |
+| `GET` / `PUT` | `/api/plugins/meal-plan` | Read or update the 7-day dinner meal plan |
+| `GET` / `POST` | `/api/plugins/kid-chores` | List or add kid chore items |
+| `POST` / `DELETE` | `/api/plugins/kid-chores/{id}/toggle` · `/{id}` | Toggle completion/stars or delete a chore |
+| `POST` | `/api/plugins/kid-chores/reset-stars` | Reset accumulated star count |
+| `GET` / `PUT` | `/api/plugins/ics-import` · `/feeds` | List cached external events or save up to 5 `.ics` feed URLs |
+| `POST` | `/api/plugins/ics-import/sync` | Trigger immediate sync of configured `.ics` feeds |
 | `GET` | `/api/calendar.ics` | Read-only `.ics` calendar subscription |
-| `GET` | `/api/health` | Service, scheduler, LLM, Songloft, and Feishu status |
+| `GET` | `/api/health` | Service, locale, scheduler, LLM, Songloft, and Feishu status |
 
 ## Testing & Layout
 
@@ -193,27 +234,35 @@ cd frontend && npm run build
 
 ```text
 app/
-  api/               FastAPI routers (items, logs, voice, system, templates)
+  api/               FastAPI routers (items, logs, plugins, voice, system, templates)
   domain/            Deterministic recurrence, lunar dates, holidays, solar terms, countdowns
-  services/          LLM, Songloft, voice, query handler, weather, templates, scheduler, Feishu, SSE
+  plugins/           Microkernel PluginHost, built-in manifests, and family presets
+  services/          LLM, Songloft, voice, query handler, weather (UAPI/Open-Meteo),
+                     templates, ics_import, meal_plan, kid_chores, scheduler, Feishu, SSE
   config.py          pydantic-settings configuration
   database.py        SQLite schema, idempotent migrations, backups
   repository.py      Data access layer
   schemas.py         Pydantic schemas
   main.py            App factory, lifespan, static SPA serving
 frontend/
-  src/components/    Board / Admin / AlbumImportButton / Icons
+  src/components/    Board / Admin / PluginsTab / AlbumImportButton / Icons
   src/hooks/         SSE watchdog & auto-reconnect
+  src/i18n.tsx       Typed zh-CN / en locale provider
   src/api.ts         Typed API client
   src/styles.css     Light/night themes & responsive layout
-tests/               pytest test suite
+tests/               pytest test suite (53 tests)
 deploy/              launchd example
 ```
 
-## Roadmap & Multi-Region Vision
+## Roadmap
 
-- **Internationalization (i18n) & locale packs**: Decoupling UI strings, date/holiday providers, weather providers, and voice/chat adapters so families in any region can run HomeSlate in their own language and ecosystem.
-- **Modular plugin architecture**: Opt-in integrations (e.g., Home Assistant / mmWave presence sensors, external read-only `.ics` imports, parcel pickup code parser, regional smart speakers).
+Shipped in v0.2: bilingual UI (`zh-CN` / `en`), global `Open-Meteo` weather (`°C`/`°F`), microkernel `PluginHost` registry with 3 family presets, external `.ics` calendar import, weekly meal plan, and opt-in kid chores.
+
+Next up:
+- **External plugin SDK**: Load third-party community plugins via manifest discovery without modifying core code.
+- **Home Assistant & presence sensors**: Native mmWave / motion wake triggers and smart home state tiles.
+- **Regional voice & chat adapters**: Additional adapters beyond Xiaoai/Songloft and Feishu (e.g., Telegram, WhatsApp, Home Assistant Assist).
+- **Parcel pickup code parser**: Auto-extract delivery locker codes from forwarded SMS or chat messages.
 
 ## License
 
