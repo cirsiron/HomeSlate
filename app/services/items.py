@@ -46,11 +46,20 @@ class ItemService:
         broker: EventBroker,
         undo: UndoService,
         settings: Settings,
+        *,
+        plugins: Any | None = None,
+        meal_plan: Any | None = None,
+        kid_chores: Any | None = None,
+        ics_import: Any | None = None,
     ) -> None:
         self.repository = repository
         self.broker = broker
         self.undo = undo
         self.settings = settings
+        self.plugins = plugins
+        self.meal_plan = meal_plan
+        self.kid_chores = kid_chores
+        self.ics_import = ics_import
 
     def create_item(
         self,
@@ -471,12 +480,44 @@ class ItemService:
             [item for item in items if item.type == "list"],
             key=lambda item: item.created_at,
         )
-        calendar_days = [
-            DayCalendarInfo(**day_calendar_meta(window_start + timedelta(days=offset)))
-            for offset in range(7)
-        ]
-        term_raw = upcoming_solar_term(today)
+        enabled_list: list[str] = (
+            self.plugins.enabled_ids() if self.plugins is not None else []
+        )
+        has_plugin = (
+            (lambda pid: self.plugins.is_enabled(pid))
+            if self.plugins is not None
+            else (lambda pid: pid in ("calendar-cn", "care-logs", "weather", "home-moments", "templates"))
+        )
+        calendar_days = (
+            [
+                DayCalendarInfo(**day_calendar_meta(window_start + timedelta(days=offset)))
+                for offset in range(7)
+            ]
+            if has_plugin("calendar-cn")
+            else []
+        )
+        term_raw = upcoming_solar_term(today) if has_plugin("calendar-cn") else None
         next_solar_term = SolarTermInfo(**term_raw) if term_raw else None
+        today_meal = (
+            self.meal_plan.today_meal(today)
+            if (self.meal_plan is not None and has_plugin("meal-plan"))
+            else None
+        )
+        meal_plan_week = (
+            self.meal_plan.get_week(today)
+            if (self.meal_plan is not None and has_plugin("meal-plan"))
+            else []
+        )
+        chores_state = (
+            self.kid_chores.get_state()
+            if (self.kid_chores is not None and has_plugin("kid-chores"))
+            else None
+        )
+        ext_events = (
+            self.ics_import.cached_events()
+            if (self.ics_import is not None and has_plugin("ics-import"))
+            else []
+        )
         return BoardResponse(
             now=iso_datetime(now) or "",
             window_start=window_start.isoformat(),
@@ -486,9 +527,14 @@ class ItemService:
             countdowns=countdowns,
             events=events,
             lists=lists,
-            completed_today=completed_today,
+            completed_today=completed_today if has_plugin("care-logs") else [],
             calendar_days=calendar_days,
             next_solar_term=next_solar_term,
+            enabled_plugins=enabled_list,
+            today_meal=today_meal,
+            meal_plan=meal_plan_week,
+            kid_chores=chores_state,
+            external_events=ext_events,
         )
 
     def to_schema(

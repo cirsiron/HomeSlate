@@ -4,6 +4,7 @@ import { api } from "../api";
 import { useLocale } from "../i18n";
 import { useLiveSync } from "../hooks/useLiveSync";
 import { AlbumImportButton } from "./AlbumImportButton";
+import { PluginsTab } from "./PluginsTab";
 import type { Theme } from "../theme";
 import type {
   AlbumSettings,
@@ -17,6 +18,9 @@ import type {
   ItemPayload,
   ItemStatus,
   ItemType,
+  MealDayEntry,
+  PluginManifest,
+  PluginsState,
   RecurrenceType,
   RoutineTemplate,
   WeatherSnapshot,
@@ -59,7 +63,7 @@ import {
   XIcon,
 } from "./Icons";
 
-type AdminTab = "console" | "album" | "system";
+type AdminTab = "console" | "album" | "plugins" | "system";
 type FilterKey =
   | "all"
   | "highlight"
@@ -613,6 +617,7 @@ export function Admin({
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [weather, setWeather] = useState<WeatherSnapshot | null>(null);
   const [briefingPreview, setBriefingPreview] = useState<BriefingPreview | null>(null);
+  const [pluginsState, setPluginsState] = useState<PluginsState | null>(null);
   const [album, setAlbum] = useState<AlbumSettings | null>(null);
   const [albumInterval, setAlbumInterval] = useState(10);
   const [albumBusy, setAlbumBusy] = useState(false);
@@ -782,6 +787,14 @@ export function Admin({
     }
   }, []);
 
+  const loadPlugins = useCallback(async () => {
+    try {
+      setPluginsState(await api.getPlugins());
+    } catch {
+      setPluginsState(null);
+    }
+  }, []);
+
   const refreshAll = useCallback(() => {
     void loadItems();
     void loadHealth();
@@ -790,7 +803,14 @@ export function Admin({
     void loadLogs();
     void loadTemplates();
     void loadBriefingPreview();
-  }, [loadAlbum, loadBriefingPreview, loadHealth, loadItems, loadLogs, loadTemplates, loadWeather]);
+    void loadPlugins();
+  }, [loadAlbum, loadBriefingPreview, loadHealth, loadItems, loadLogs, loadPlugins, loadTemplates, loadWeather]);
+
+  const hasPlugin = useCallback(
+    (id: string) =>
+      !pluginsState || pluginsState.enabled_plugins.includes(id),
+    [pluginsState],
+  );
 
   useLiveSync(refreshAll);
 
@@ -1354,7 +1374,10 @@ export function Admin({
             {(
               [
                 ["console", tr("事项控制台", "Items")],
-                ["album", tr("家庭相册", "Album")],
+                ...(hasPlugin("home-moments")
+                  ? [["album", tr("家庭相册", "Album")] as [AdminTab, string]]
+                  : []),
+                ["plugins", tr("插件中心", "Plugins")],
                 ["system", tr("系统与小爱", "System")],
               ] as Array<[AdminTab, string]>
             ).map(([id, label]) => (
@@ -1580,7 +1603,8 @@ export function Admin({
                   </span>
                 </div>
 
-                {/* 内置采购与长周期模板（默认收起 + 用户可自定义替换） */}
+                {/* 内置采购与长周期模板（默认收起 + 用户可自定义替换，由 templates 插件控制） */}
+                {hasPlugin("templates") && (
                 <div className="adm-tpl-box">
                   <div className="adm-tpl-head">
                     <div className="adm-tpl-head-left">
@@ -1673,6 +1697,7 @@ export function Admin({
                     </div>
                   )}
                 </div>
+                )}
 
                 {activeTemplateId && (() => {
                   const activeTpl = templates.routines.find((r) => r.id === activeTemplateId);
@@ -2188,7 +2213,20 @@ export function Admin({
           </div>
         )}
 
-        {/* ======================== TAB 3: 系统与小爱 ======================== */}
+        {/* ======================== TAB 3: 插件中心 ======================== */}
+        {activeTab === "plugins" && (
+          <PluginsTab
+            state={pluginsState}
+            onChanged={async () => {
+              await loadPlugins();
+              await loadItems();
+              await loadWeather();
+            }}
+            notify={notify}
+          />
+        )}
+
+        {/* ======================== TAB 4: 系统与小爱 ======================== */}
         {activeTab === "system" && (
           <div className="adm-system-tab">
             <div className="adm-service-grid">

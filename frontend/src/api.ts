@@ -9,9 +9,14 @@ import type {
   CompletionSource,
   HealthResponse,
   HouseholdTemplates,
+  IcsFeed,
   IngestResponse,
   ItemPayload,
   ItemStatus,
+  KidChoresState,
+  MealDayEntry,
+  PluginManifest,
+  PluginsState,
   UndoResponse,
   WeatherSnapshot,
   WebhookListResponse,
@@ -211,6 +216,84 @@ export const api = {
 
   resetTemplates(): Promise<HouseholdTemplates> {
     return request<HouseholdTemplates>("/api/templates/reset", {
+      method: "POST",
+    });
+  },
+
+  getPlugins(): Promise<PluginsState> {
+    return request<PluginsState>("/api/plugins");
+  },
+
+  togglePlugin(pluginId: string, enabled: boolean): Promise<PluginManifest> {
+    return request<PluginManifest>(`/api/plugins/${pluginId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled }),
+    });
+  },
+
+  applyPluginPreset(presetId: string): Promise<PluginsState> {
+    return request<PluginsState>(`/api/plugins/preset/${presetId}`, {
+      method: "POST",
+    });
+  },
+
+  getMealPlan(): Promise<{ enabled: boolean; today_meal: string | null; week: MealDayEntry[] }> {
+    return request("/api/plugins/meal-plan");
+  },
+
+  updateMealPlan(entries: MealDayEntry[]): Promise<{ enabled: boolean; today_meal: string | null; week: MealDayEntry[] }> {
+    return request("/api/plugins/meal-plan", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ entries }),
+    });
+  },
+
+  getKidChores(): Promise<KidChoresState> {
+    return request<KidChoresState>("/api/plugins/kid-chores");
+  },
+
+  addKidChore(payload: { title: string; assignee?: string; stars?: number }): Promise<KidChoresState> {
+    return request<KidChoresState>("/api/plugins/kid-chores", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  toggleKidChore(id: string): Promise<KidChoresState> {
+    return request<KidChoresState>(`/api/plugins/kid-chores/${id}/toggle`, {
+      method: "POST",
+    });
+  },
+
+  deleteKidChore(id: string): Promise<KidChoresState> {
+    return request<KidChoresState>(`/api/plugins/kid-chores/${id}`, {
+      method: "DELETE",
+    });
+  },
+
+  resetKidStars(): Promise<KidChoresState> {
+    return request<KidChoresState>("/api/plugins/kid-chores/reset-stars", {
+      method: "POST",
+    });
+  },
+
+  getIcsImport(): Promise<{ enabled: boolean; feeds: IcsFeed[]; events: Array<Record<string, unknown>> }> {
+    return request("/api/plugins/ics-import");
+  },
+
+  saveIcsFeeds(feeds: Array<Omit<IcsFeed, "id"> & { id?: string }>): Promise<{ feeds: IcsFeed[] }> {
+    return request("/api/plugins/ics-import/feeds", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ feeds }),
+    });
+  },
+
+  syncIcsFeeds(): Promise<{ count: number; errors: string[] }> {
+    return request("/api/plugins/ics-import/sync", {
       method: "POST",
     });
   },

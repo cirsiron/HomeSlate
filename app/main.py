@@ -12,7 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api import items, system, voice
+from app.api import items, plugins, system, voice
 from app.config import BASE_DIR, Settings, get_settings
 from app.container import build_services
 from app.services.scheduler import create_scheduler
@@ -92,6 +92,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(items.router)
     app.include_router(voice.router)
     app.include_router(system.router)
+    app.include_router(plugins.router)
 
     dist_path = Path(resolved.frontend_dist_path)
     assets_path = dist_path / "assets"

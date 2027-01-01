@@ -63,6 +63,71 @@ export interface SolarTermInfo {
   days_away: number;
 }
 
+export interface MealDayEntry {
+  date: string;
+  meal: string;
+}
+
+export interface KidChore {
+  id: string;
+  title: string;
+  assignee: string;
+  stars: number;
+  done_today: boolean;
+}
+
+export interface KidChoresState {
+  stars_total: number;
+  last_reset_date: string;
+  chores: KidChore[];
+}
+
+export interface ExternalCalendarEvent {
+  id: string;
+  title: string;
+  due_at: string;
+  all_day: boolean;
+  member: string;
+  color: string;
+  feed_id: string;
+}
+
+export interface IcsFeed {
+  id: string;
+  name: string;
+  color: string;
+  url: string;
+}
+
+export interface PluginManifest {
+  id: string;
+  name_zh: string;
+  name_en: string;
+  desc_zh: string;
+  desc_en: string;
+  category: string;
+  regions: string[];
+  default_enabled: boolean;
+  configurable: boolean;
+  enabled: boolean;
+  config: Record<string, unknown>;
+}
+
+export interface PluginPreset {
+  id: string;
+  name_zh: string;
+  name_en: string;
+  desc_zh: string;
+  desc_en: string;
+  enabled_ids: string[];
+}
+
+export interface PluginsState {
+  plugins: PluginManifest[];
+  presets: PluginPreset[];
+  enabled_plugins: string[];
+}
+
 export interface BoardResponse {
   now: string;
   window_start: string;
@@ -75,6 +140,11 @@ export interface BoardResponse {
   completed_today: CompletionLog[];
   calendar_days?: DayCalendarInfo[];
   next_solar_term?: SolarTermInfo | null;
+  enabled_plugins?: string[];
+  today_meal?: string | null;
+  meal_plan?: MealDayEntry[];
+  kid_chores?: KidChoresState | null;
+  external_events?: ExternalCalendarEvent[];
 }
 
 export interface BriefingPreview {

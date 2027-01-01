@@ -6,12 +6,16 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 from app.config import Settings
 from app.database import Database
+from app.plugins import BUILTIN_PLUGINS, PLUGIN_PRESETS, PluginHost
 from app.repository import ItemRepository
 from app.services.album import AlbumService
 from app.services.events import EventBroker
 from app.services.feishu import FeishuBotService
+from app.services.ics_import import IcsImportService
 from app.services.items import ItemService
+from app.services.kid_chores import KidChoresService
 from app.services.llm import LLMService
+from app.services.meal_plan import MealPlanService
 from app.services.scheduler import SchedulerService
 from app.services.songloft import SongloftClient
 from app.services.templates import TemplateService
@@ -26,6 +30,7 @@ class AppServices:
     database: Database
     repository: ItemRepository
     broker: EventBroker
+    plugins: PluginHost
     undo: UndoService
     items: ItemService
     llm: LLMService
@@ -36,6 +41,9 @@ class AppServices:
     album: AlbumService
     templates: TemplateService
     weather: WeatherService
+    meal_plan: MealPlanService
+    kid_chores: KidChoresService
+    ics_import: IcsImportService
     apscheduler: AsyncIOScheduler | None = None
     scheduler_running: bool = False
 
@@ -49,11 +57,24 @@ def build_services(
     database.init()
     repository = ItemRepository(database)
     broker = EventBroker()
+    plugins = PluginHost(database, broker, BUILTIN_PLUGINS, PLUGIN_PRESETS)
     undo = UndoService()
     album = AlbumService(settings, database, broker)
     templates = TemplateService(database, broker)
+    meal_plan = MealPlanService(database, broker)
+    kid_chores = KidChoresService(database, broker)
+    ics_import = IcsImportService(settings, database, broker)
     weather = WeatherService(settings, broker)
-    items = ItemService(repository, broker, undo, settings)
+    items = ItemService(
+        repository,
+        broker,
+        undo,
+        settings,
+        plugins=plugins,
+        meal_plan=meal_plan,
+        kid_chores=kid_chores,
+        ics_import=ics_import,
+    )
     llm = LLMService(settings)
     songloft = SongloftClient(settings)
     voice = VoiceService(items, llm, songloft, settings, weather=weather)
@@ -64,6 +85,7 @@ def build_services(
         songloft=songloft,
         settings=settings,
         weather=weather,
+        plugins=plugins,
     )
     feishu = FeishuBotService(settings, voice)
     return AppServices(
@@ -71,6 +93,7 @@ def build_services(
         database=database,
         repository=repository,
         broker=broker,
+        plugins=plugins,
         undo=undo,
         items=items,
         llm=llm,
@@ -81,6 +104,9 @@ def build_services(
         album=album,
         templates=templates,
         weather=weather,
+        meal_plan=meal_plan,
+        kid_chores=kid_chores,
+        ics_import=ics_import,
         apscheduler=apscheduler,
         scheduler_running=bool(apscheduler and apscheduler.running),
     )
