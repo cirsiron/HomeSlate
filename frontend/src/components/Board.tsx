@@ -19,7 +19,10 @@ import {
   lunarDateLabel,
   parseDateKey,
   recurrenceLabel,
+  relativeAgoLabel,
   shortWeekdayDate,
+  sourceLabel,
+  typeLabel,
   weekdayLabel,
 } from "../utils";
 import {
@@ -714,6 +717,7 @@ export function Board({
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [forcePhotoMode, setForcePhotoMode] = useState(false);
   const [countdownOpen, setCountdownOpen] = useState(false);
+  const [logsOpen, setLogsOpen] = useState(false);
   const [album, setAlbum] = useState<AlbumSettings | null>(null);
   const [weather, setWeather] = useState<WeatherSnapshot | null>(null);
   const toastTimerRef = useRef<number | undefined>(undefined);
@@ -778,11 +782,14 @@ export function Board({
       if (completingId) return;
       setCompletingId(item.id);
       try {
-        const result = await api.completeItem(item.id);
+        const result = await api.completeItem(item.id, "tablet");
         if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+        const toastMsg = result.item.keep_active_on_complete
+          ? `已记下「${item.title}」· 今日第 ${result.item.today_count} 次`
+          : `${messagePrefix}「${item.title}」`;
         setToast({
           token: result.undo_token,
-          message: `${messagePrefix}「${item.title}」`,
+          message: toastMsg,
         });
         toastTimerRef.current = window.setTimeout(() => setToast(null), 5000);
         await loadBoard();
@@ -903,6 +910,9 @@ export function Board({
   const countdownCards = board.countdowns.slice(0, 2);
   const isChecklistEmpty = board.lists.length === 0;
   const showPhotoView = isChecklistEmpty || forcePhotoMode;
+  const completedToday = board.completed_today ?? [];
+  const donePreviewLimit = todayEvents.length === 0 ? 3 : 2;
+  const donePreview = completedToday.slice(0, donePreviewLimit);
 
   const isSelectedUpcomingDay =
     selectedDay !== null && selectedDay !== todayKey;
@@ -1137,16 +1147,31 @@ export function Board({
 
           {/* -------------------- 右栏 (7fr) -------------------- */}
           <div className="board-col board-col-right">
-            {/* 右上：合并日程卡（今日安排 + 即将到来） */}
+            {/* 右上：合并日程卡（今日安排 + 今日已完成留痕 + 即将到来） */}
             <section className="board-card schedule-panel">
               {/* 区块 1：今日安排 */}
               <div className="card-heading">
                 <h2>今日安排</h2>
-                <span>
-                  {todayEvents.length > 0
-                    ? `${todayEvents.length} 项待办`
-                    : "今日已全部完成"}
-                </span>
+                <div className="card-heading-meta">
+                  <span>
+                    {todayEvents.length > 0
+                      ? `${todayEvents.length} 项待办`
+                      : completedToday.length > 0
+                        ? "待办已清空"
+                        : "今日已全部完成"}
+                  </span>
+                  {completedToday.length > 0 && (
+                    <button
+                      type="button"
+                      className="done-count-pill"
+                      onClick={() => setLogsOpen(true)}
+                      title="查看今日全部已完成记录"
+                    >
+                      <CheckIcon size={11} strokeWidth={2.8} />
+                      <span>{completedToday.length} 项已做</span>
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div className="today-list">
@@ -1155,31 +1180,98 @@ export function Board({
                     今天没有安排，享受空闲时光
                   </div>
                 ) : (
-                  todayEvents.map((item) => (
-                    <LongPressRow
-                      key={item.id}
-                      className={`today-row ${
-                        selectedDay === todayKey ? "is-day-highlighted" : ""
-                      }`}
-                      label={`长按 0.5 秒完成：${item.title}`}
-                      disabled={completingId === item.id}
-                      onComplete={() => void handleComplete(item, "已完成")}
-                    >
-                      <div className="today-row-main">
-                        <span className="today-row-time">
-                          {formatTime(item.due_at) || "全天"}
-                        </span>
-                        <span className="today-row-title">{item.title}</span>
-                      </div>
-                      {item.is_recurring && (
-                        <span className="soft-tag accent">
-                          {recurrenceLabel(item)}
-                        </span>
-                      )}
-                    </LongPressRow>
-                  ))
+                  todayEvents.map((item) => {
+                    const lastAt = item.last_completed_at;
+                    const careSub = item.keep_active_on_complete
+                      ? lastAt
+                        ? `上次 ${formatTime(lastAt)} · ${relativeAgoLabel(lastAt, clock)}`
+                        : "多次计次 · 长按 0.5 秒记一次"
+                      : null;
+                    return (
+                      <LongPressRow
+                        key={item.id}
+                        className={`today-row ${
+                          selectedDay === todayKey ? "is-day-highlighted" : ""
+                        }`}
+                        label={
+                          item.keep_active_on_complete
+                            ? `长按 0.5 秒记录一次：${item.title}`
+                            : `长按 0.5 秒完成：${item.title}`
+                        }
+                        disabled={completingId === item.id}
+                        onComplete={() => void handleComplete(item, "已完成")}
+                      >
+                        <div className="today-row-main">
+                          <span className="today-row-time">
+                            {formatTime(item.due_at) || "全天"}
+                          </span>
+                          <div className="today-row-copy">
+                            <span className="today-row-title">{item.title}</span>
+                            {careSub && (
+                              <span className="today-row-care-sub">{careSub}</span>
+                            )}
+                          </div>
+                        </div>
+                        {item.keep_active_on_complete ? (
+                          <span className="soft-tag sage">
+                            {item.today_count > 0 ? `今日 ${item.today_count} 次` : "计次"}
+                          </span>
+                        ) : (
+                          item.is_recurring && (
+                            <span className="soft-tag accent">
+                              {recurrenceLabel(item)}
+                            </span>
+                          )
+                        )}
+                      </LongPressRow>
+                    );
+                  })
                 )}
               </div>
+
+              {/* 区块 1.5：紧凑「今日已完成」留痕视图（避免漏喂 / 重复喂） */}
+              {completedToday.length > 0 && (
+                <div className="done-today-section">
+                  <div className="done-today-head">
+                    <span className="done-today-label">今日已完成</span>
+                    <button
+                      type="button"
+                      className="done-today-more"
+                      onClick={() => setLogsOpen(true)}
+                    >
+                      查看全部 {completedToday.length} 条
+                      <ChevronRightIcon size={13} />
+                    </button>
+                  </div>
+                  <div className="done-today-list">
+                    {donePreview.map((log) => (
+                      <button
+                        type="button"
+                        key={log.id}
+                        className="done-today-row"
+                        onClick={() => setLogsOpen(true)}
+                      >
+                        <span className="done-today-check" aria-hidden="true">
+                          <CheckIcon size={10} strokeWidth={3} />
+                        </span>
+                        <span className="done-today-title">{log.item_title}</span>
+                        {log.note && (
+                          <span className="done-today-note">{log.note}</span>
+                        )}
+                        <span className="done-today-source">
+                          {sourceLabel(log.source)}
+                        </span>
+                        <span className="done-today-time">
+                          {formatTime(log.completed_at)}
+                        </span>
+                        <span className="done-today-ago">
+                          {relativeAgoLabel(log.completed_at, clock)}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* 柔和分割线 + 区块 2：即将到来 */}
               <div className="upcoming-section">
@@ -1282,24 +1374,35 @@ export function Board({
                 />
               ) : (
                 <div className="checklist-grid">
-                  {board.lists.map((item) => (
-                    <LongPressRow
-                      key={item.id}
-                      className="checklist-tile"
-                      label={`长按 0.5 秒完成：${item.title}`}
-                      disabled={completingId === item.id}
-                      onComplete={() => void handleComplete(item, "已划掉")}
-                    >
-                      <div className="checklist-copy">
-                        <span className="checklist-title">{item.title}</span>
-                        {item.is_recurring && (
-                          <span className="checklist-meta">
-                            {recurrenceLabel(item)}
-                          </span>
-                        )}
-                      </div>
-                    </LongPressRow>
-                  ))}
+                  {board.lists.map((item) => {
+                    const metaText = item.keep_active_on_complete
+                      ? item.last_completed_at
+                        ? `上次 ${formatTime(item.last_completed_at)} · 今日 ${item.today_count} 次`
+                        : "多次计次"
+                      : item.is_recurring
+                        ? recurrenceLabel(item)
+                        : "";
+                    return (
+                      <LongPressRow
+                        key={item.id}
+                        className="checklist-tile"
+                        label={
+                          item.keep_active_on_complete
+                            ? `长按 0.5 秒记录一次：${item.title}`
+                            : `长按 0.5 秒完成：${item.title}`
+                        }
+                        disabled={completingId === item.id}
+                        onComplete={() => void handleComplete(item, "已划掉")}
+                      >
+                        <div className="checklist-copy">
+                          <span className="checklist-title">{item.title}</span>
+                          {metaText && (
+                            <span className="checklist-meta">{metaText}</span>
+                          )}
+                        </div>
+                      </LongPressRow>
+                    );
+                  })}
                 </div>
               )}
             </section>
@@ -1372,6 +1475,69 @@ export function Board({
                 );
               })}
             </div>
+          </div>
+        </div>
+      )}
+      {/* 5. 弹窗：今日全部已完成留痕 */}
+      {logsOpen && (
+        <div
+          className="modal-backdrop"
+          onClick={() => setLogsOpen(false)}
+          role="presentation"
+        >
+          <div
+            className="countdown-modal logs-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="今日已完成记录"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="countdown-modal-header">
+              <div>
+                <h3>今日已完成记录</h3>
+                <p className="logs-modal-sub">
+                  {formatDate(todayKey)} · 共 {completedToday.length} 条记录（可在管理后台补录或修改时间）
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLogsOpen(false)}
+                aria-label="关闭"
+              >
+                <XIcon size={20} />
+              </button>
+            </div>
+            {completedToday.length === 0 ? (
+              <div className="logs-modal-empty">今天还没有已完成记录</div>
+            ) : (
+              <div className="logs-modal-list">
+                {completedToday.map((log) => (
+                  <div className="logs-modal-row" key={log.id}>
+                    <div className="logs-modal-time">
+                      <strong>{formatTime(log.completed_at)}</strong>
+                      <span>{relativeAgoLabel(log.completed_at, clock)}</span>
+                    </div>
+                    <span className="logs-modal-dot" aria-hidden="true">
+                      <CheckIcon size={12} strokeWidth={2.8} />
+                    </span>
+                    <div className="logs-modal-main">
+                      <div className="logs-modal-title-line">
+                        <strong>{log.item_title}</strong>
+                        <span className="soft-tag muted">
+                          {typeLabel(log.item_type)}
+                        </span>
+                        <span className="soft-tag sage">
+                          {sourceLabel(log.source)}
+                        </span>
+                      </div>
+                      {log.note && (
+                        <span className="logs-modal-note">{log.note}</span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}

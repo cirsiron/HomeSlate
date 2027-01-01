@@ -4752,6 +4752,376 @@ a {
   background: rgba(255, 255, 255, 0.25);
 }
 
+/* ============================================================================
+   已销项留痕与时间戳视图（看板紧凑区 + 弹窗 + 后台留痕时间线）
+   ============================================================================ */
+
+.card-heading-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.done-count-pill {
+  border: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.18s ease, transform 0.18s ease;
+}
+
+.done-count-pill:hover {
+  filter: brightness(0.95);
+}
+
+.today-row-copy {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.today-row-care-sub {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.soft-tag.sage {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.done-today-section {
+  flex: none;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.done-today-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.done-today-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.done-today-more {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.done-today-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.done-today-row {
+  border: 0;
+  width: 100%;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border-radius: 10px;
+  background: var(--panel-strong);
+  color: var(--ink);
+  cursor: pointer;
+  transition: background-color 0.18s ease;
+}
+
+.done-today-row:hover {
+  background: var(--accent-soft);
+}
+
+.done-today-check {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid var(--accent-border);
+}
+
+.done-today-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+  opacity: 0.78;
+}
+
+.done-today-note {
+  flex: none;
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--muted);
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--panel);
+}
+
+.done-today-source {
+  flex: none;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.done-today-time {
+  flex: none;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.done-today-ago {
+  flex: none;
+  min-width: 48px;
+  text-align: right;
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 全部今日已完成记录弹窗 */
+.logs-modal {
+  max-width: 560px;
+}
+
+.logs-modal-sub {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.logs-modal-empty {
+  padding: 28px 16px;
+  text-align: center;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.logs-modal-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 60vh;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.logs-modal-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--panel-strong);
+  border: 1px solid var(--line);
+}
+
+.logs-modal-time {
+  flex: none;
+  min-width: 68px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  font-variant-numeric: tabular-nums;
+}
+
+.logs-modal-time strong {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.logs-modal-time span {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.logs-modal-dot {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.logs-modal-main {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.logs-modal-title-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.logs-modal-title-line strong {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.logs-modal-note {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* 后台留痕视图（日期切换 + 补录 + 时间线） */
+.adm-logs-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.adm-logs-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.adm-logs-date-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.adm-logs-date-nav .adm-input {
+  width: auto;
+}
+
+.adm-logs-count {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.adm-logs-add-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  gap: 8px;
+  padding: 10px;
+  border-radius: 14px;
+  background: var(--panel-strong);
+  border: 1px solid var(--line);
+  align-items: center;
+}
+
+.adm-logs-add-form .adm-input {
+  background: var(--panel);
+  border: 1px solid var(--line);
+}
+
+.adm-logs-add-form input[type="text"] {
+  grid-column: 1 / 2;
+}
+
+.adm-logs-add-form button[type="submit"] {
+  justify-self: end;
+  min-width: 84px;
+}
+
+.adm-log-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--panel-strong);
+  border: 1px solid var(--line);
+}
+
+.adm-log-row-main {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.adm-log-time {
+  flex: none;
+  min-width: 60px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.adm-log-time strong {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.adm-log-time span {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.adm-mini-badge.is-sage {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
 /* 响应式 */
 @media (max-width: 1024px) {
   .adm-console-left,
@@ -4787,6 +5157,10 @@ a {
 
   .adm-service-grid,
   .adm-album-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .adm-logs-add-form {
     grid-template-columns: 1fr;
   }
 }

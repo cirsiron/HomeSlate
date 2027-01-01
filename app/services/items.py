@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from app.config import Settings
@@ -9,13 +9,27 @@ from app.domain.countdown import annotate_countdown
 from app.domain.lunar_dates import solar_to_lunar
 from app.domain.recurrence import next_due_datetime
 from app.repository import ItemRepository
-from app.schemas import BoardResponse, CompleteResponse, ItemCreate, ItemOut, ItemUpdate
+from app.schemas import (
+    BoardResponse,
+    CompleteResponse,
+    CompletionLogCreate,
+    CompletionLogOut,
+    CompletionLogUpdate,
+    CompletionSource,
+    ItemCreate,
+    ItemOut,
+    ItemUpdate,
+)
 from app.services.events import EventBroker
 from app.services.undo import UndoEntry, UndoService
 from app.time_utils import iso_datetime, local_date, now_local, parse_datetime
 
 
 class ItemNotFoundError(LookupError):
+    pass
+
+
+class LogNotFoundError(LookupError):
     pass
 
 
@@ -57,6 +71,7 @@ class ItemService:
             "is_lunar": int(data["is_lunar"]),
             "countdown_mode": data["countdown_mode"],
             "remind_before_days": data["remind_before_days"],
+            "keep_active_on_complete": int(bool(data["keep_active_on_complete"])),
             "status": "active",
             "source_raw": source_raw if source_raw is not None else data["source_raw"],
             "created_at": created_at,
@@ -83,28 +98,50 @@ class ItemService:
         status = patch.pop("status", None)
         merged = {**existing, **patch}
         merged["is_lunar"] = bool(merged.get("is_lunar"))
+        merged["keep_active_on_complete"] = bool(merged.get("keep_active_on_complete"))
         if patch.get("recurrence_type") == "none":
             merged["recurrence_val"] = None
         normalized = self._normalize_for_storage(ItemCreate(**merged))
+        now_text = iso_datetime(now_local()) or ""
         changes = {
             **normalized,
             "is_lunar": int(normalized["is_lunar"]),
-            "updated_at": iso_datetime(now_local()),
+            "keep_active_on_complete": int(bool(normalized["keep_active_on_complete"])),
+            "updated_at": now_text,
         }
+        prev_status = existing.get("status")
         if status is not None:
             changes["status"] = status
             if status == "done":
-                changes["completed_at"] = iso_datetime(now_local())
+                changes["completed_at"] = now_text
             elif status == "active":
                 changes["completed_at"] = None
             else:
                 changes["completed_at"] = existing.get("completed_at")
-            changes["archived_at"] = (
-                iso_datetime(now_local()) if status == "archived" else None
-            )
+            changes["archived_at"] = now_text if status == "archived" else None
         updated = self.repository.update(item_id, changes)
         if updated is None:
             raise ItemNotFoundError(item_id)
+        if status == "done" and prev_status != "done":
+            self.repository.insert_log(
+                {
+                    "id": uuid.uuid4().hex,
+                    "item_id": item_id,
+                    "item_title": updated["title"],
+                    "item_type": updated["type"],
+                    "completed_at": now_text,
+                    "source": "admin",
+                    "reverted_at": None,
+                    "note": None,
+                }
+            )
+        elif status == "active" and prev_status == "done":
+            today = local_date(now_local())
+            for log in self.repository.list_logs(item_id=item_id):
+                log_dt = parse_datetime(log.get("completed_at"))
+                if log_dt is not None and local_date(log_dt) == today:
+                    self.repository.revert_log(log["id"], now_text)
+                    break
         self.broker.publish()
         return updated
 
@@ -154,33 +191,64 @@ class ItemService:
         return updated
 
     def complete_item(
-        self, item_id: str, *, undo_scope: str = "tablet"
+        self,
+        item_id: str,
+        *,
+        undo_scope: str = "tablet",
+        source: CompletionSource = "tablet",
+        note: str | None = None,
     ) -> CompleteResponse:
         existing = self.get_item(item_id)
         if existing["status"] != "active":
             raise InvalidItemStateError("只有 active 状态的事项可以完成")
         before = dict(existing)
-        now_text = iso_datetime(now_local())
-        updated = self.repository.update(
-            item_id,
-            {
-                "status": "done",
-                "completed_at": now_text,
-                "updated_at": now_text,
-            },
-        )
+        now = now_local()
+        now_text = iso_datetime(now) or ""
+        keep_active = bool(existing.get("keep_active_on_complete"))
+        changes: dict[str, Any] = {
+            "completed_at": now_text,
+            "updated_at": now_text,
+        }
+        if not keep_active:
+            changes["status"] = "done"
+        updated = self.repository.update(item_id, changes)
         if updated is None:
             raise ItemNotFoundError(item_id)
+        cleaned_note = note.strip() if note and note.strip() else None
+        log_record: dict[str, Any] = {
+            "id": uuid.uuid4().hex,
+            "item_id": item_id,
+            "item_title": existing["title"],
+            "item_type": existing["type"],
+            "completed_at": now_text,
+            "source": source,
+            "reverted_at": None,
+            "note": cleaned_note,
+        }
+        self.repository.insert_log(log_record)
         token = self.undo.push(
             scope=undo_scope,
             kind="updated",
             item_id=item_id,
             snapshot=before,
+            log_id=log_record["id"],
         )
         self.broker.publish()
-        return CompleteResponse(item=self.to_schema(updated), undo_token=token)
+        today_counts, latest_by_item, _ = self._log_stats(local_date(now))
+        return CompleteResponse(
+            item=self.to_schema(
+                updated,
+                now=now,
+                today_count=today_counts.get(item_id, 0),
+                last_completed_at=latest_by_item.get(item_id) or updated.get("completed_at"),
+            ),
+            undo_token=token,
+            log=CompletionLogOut(**log_record),
+        )
 
     def apply_undo_entry(self, entry: UndoEntry) -> dict[str, Any] | None:
+        if entry.log_id:
+            self.repository.revert_log(entry.log_id, iso_datetime(now_local()) or "")
         if entry.kind == "created":
             self.repository.delete(entry.item_id)
             restored = None
@@ -203,6 +271,129 @@ class ItemService:
             return None
         return self.apply_undo_entry(entry)
 
+    def _log_stats(
+        self, today: date
+    ) -> tuple[dict[str, int], dict[str, str], list[CompletionLogOut]]:
+        rows = self.repository.list_logs(include_reverted=False)
+        today_counts: dict[str, int] = {}
+        latest_by_item: dict[str, str] = {}
+        completed_today: list[CompletionLogOut] = []
+        for row in rows:
+            item_id = str(row["item_id"])
+            completed_at = str(row["completed_at"])
+            if item_id not in latest_by_item:
+                latest_by_item[item_id] = completed_at
+            dt = parse_datetime(completed_at)
+            if dt is not None and local_date(dt) == today:
+                today_counts[item_id] = today_counts.get(item_id, 0) + 1
+                completed_today.append(CompletionLogOut(**row))
+        return today_counts, latest_by_item, completed_today
+
+    def _sync_item_completed_at(self, item_id: str) -> None:
+        item = self.repository.get(item_id)
+        if item is None:
+            return
+        latest = self.repository.latest_active_log_for_item(item_id)
+        latest_at = latest["completed_at"] if latest else None
+        if bool(item.get("keep_active_on_complete")):
+            self.repository.update(
+                item_id,
+                {
+                    "completed_at": latest_at,
+                    "updated_at": iso_datetime(now_local()),
+                },
+            )
+        elif latest_at is not None:
+            current_dt = parse_datetime(item.get("completed_at"))
+            latest_dt = parse_datetime(latest_at)
+            if current_dt is None or (latest_dt is not None and latest_dt > current_dt):
+                self.repository.update(
+                    item_id,
+                    {
+                        "completed_at": latest_at,
+                        "updated_at": iso_datetime(now_local()),
+                    },
+                )
+
+    def list_logs(
+        self,
+        *,
+        target_date: date | None = None,
+        days: int | None = None,
+        item_id: str | None = None,
+        include_reverted: bool = False,
+    ) -> list[CompletionLogOut]:
+        rows = self.repository.list_logs(
+            item_id=item_id, include_reverted=include_reverted
+        )
+        now = now_local()
+        today = local_date(now)
+        filtered: list[CompletionLogOut] = []
+        min_date: date | None = None
+        if days is not None and days > 0:
+            min_date = today - timedelta(days=days - 1)
+        for row in rows:
+            dt = parse_datetime(row.get("completed_at"))
+            if target_date is not None:
+                if dt is None or local_date(dt) != target_date:
+                    continue
+            elif min_date is not None:
+                if dt is None or local_date(dt) < min_date:
+                    continue
+            filtered.append(CompletionLogOut(**row))
+        return filtered
+
+    def create_log(self, payload: CompletionLogCreate) -> CompletionLogOut:
+        item = self.get_item(payload.item_id)
+        now_text = iso_datetime(now_local()) or ""
+        completed_at = payload.completed_at or now_text
+        record: dict[str, Any] = {
+            "id": uuid.uuid4().hex,
+            "item_id": item["id"],
+            "item_title": item["title"],
+            "item_type": item["type"],
+            "completed_at": completed_at,
+            "source": payload.source,
+            "reverted_at": None,
+            "note": payload.note,
+        }
+        self.repository.insert_log(record)
+        self._sync_item_completed_at(item["id"])
+        self.broker.publish()
+        return CompletionLogOut(**record)
+
+    def update_log(self, log_id: str, payload: CompletionLogUpdate) -> CompletionLogOut:
+        existing = self.repository.get_log(log_id)
+        if existing is None:
+            raise LogNotFoundError(log_id)
+        patch = payload.model_dump(exclude_unset=True)
+        if "completed_at" in patch and patch["completed_at"] is None:
+            patch.pop("completed_at")
+        updated = self.repository.update_log(log_id, patch)
+        if updated is None:
+            raise LogNotFoundError(log_id)
+        self._sync_item_completed_at(str(existing["item_id"]))
+        self.broker.publish()
+        return CompletionLogOut(**updated)
+
+    def delete_log(self, log_id: str, *, hard: bool = False) -> bool:
+        existing = self.repository.get_log(log_id)
+        if existing is None:
+            raise LogNotFoundError(log_id)
+        if hard:
+            deleted = self.repository.delete_log(log_id)
+        else:
+            deleted = (
+                self.repository.revert_log(log_id, iso_datetime(now_local()) or "")
+                is not None
+            )
+            if not deleted and existing.get("reverted_at") is not None:
+                deleted = True
+        if deleted:
+            self._sync_item_completed_at(str(existing["item_id"]))
+            self.broker.publish()
+        return deleted
+
     def list_items(
         self,
         *,
@@ -218,13 +409,31 @@ class ItemService:
             item_type=item_type,
         )
         now = now_local()
-        return [self.to_schema(row, now=now) for row in rows]
+        today_counts, latest_by_item, _ = self._log_stats(local_date(now))
+        return [
+            self.to_schema(
+                row,
+                now=now,
+                today_count=today_counts.get(row["id"], 0),
+                last_completed_at=latest_by_item.get(row["id"]) or row.get("completed_at"),
+            )
+            for row in rows
+        ]
 
     def board(self) -> BoardResponse:
         now = now_local()
-        rows = self.repository.list_items(status="active")
-        items = [self.to_schema(row, now=now) for row in rows]
         today = local_date(now)
+        today_counts, latest_by_item, completed_today = self._log_stats(today)
+        rows = self.repository.list_items(status="active")
+        items = [
+            self.to_schema(
+                row,
+                now=now,
+                today_count=today_counts.get(row["id"], 0),
+                last_completed_at=latest_by_item.get(row["id"]) or row.get("completed_at"),
+            )
+            for row in rows
+        ]
         window_start = today
         window_end = today + timedelta(days=6)
 
@@ -269,12 +478,27 @@ class ItemService:
             countdowns=countdowns,
             events=events,
             lists=lists,
+            completed_today=completed_today,
         )
 
-    def to_schema(self, row: dict[str, Any], *, now: datetime | None = None) -> ItemOut:
+    def to_schema(
+        self,
+        row: dict[str, Any],
+        *,
+        now: datetime | None = None,
+        today_count: int | None = None,
+        last_completed_at: str | None = None,
+    ) -> ItemOut:
         base = dict(row)
         base["is_lunar"] = bool(base.get("is_lunar"))
+        base["keep_active_on_complete"] = bool(base.get("keep_active_on_complete"))
         base["is_recurring"] = (base.get("recurrence_type") or "none") != "none"
+        if today_count is not None:
+            base["today_count"] = today_count
+        if last_completed_at is not None:
+            base["last_completed_at"] = last_completed_at
+        elif base.get("completed_at"):
+            base["last_completed_at"] = base["completed_at"]
         annotated = annotate_countdown(base, now or now_local())
         return ItemOut(**annotated)
 

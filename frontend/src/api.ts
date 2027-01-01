@@ -4,6 +4,8 @@ import type {
   BoardItem,
   BoardResponse,
   CompleteResponse,
+  CompletionLog,
+  CompletionSource,
   HealthResponse,
   IngestResponse,
   ItemPayload,
@@ -77,8 +79,54 @@ export const api = {
     return request(`/api/items/${id}?hard=${hard ? "true" : "false"}`, { method: "DELETE" });
   },
 
-  completeItem(id: string): Promise<CompleteResponse> {
-    return request<CompleteResponse>(`/api/items/${id}/complete`, { method: "POST" });
+  completeItem(id: string, source: CompletionSource = "tablet"): Promise<CompleteResponse> {
+    return request<CompleteResponse>(
+      `/api/items/${id}/complete?source=${encodeURIComponent(source)}`,
+      { method: "POST" },
+    );
+  },
+
+  getLogs(params: {
+    date?: string;
+    days?: number;
+    item_id?: string;
+    include_reverted?: boolean;
+  } = {}): Promise<CompletionLog[]> {
+    const search = new URLSearchParams();
+    if (params.date) search.set("date", params.date);
+    if (params.days !== undefined) search.set("days", String(params.days));
+    if (params.item_id) search.set("item_id", params.item_id);
+    if (params.include_reverted) search.set("include_reverted", "true");
+    const query = search.toString();
+    return request<CompletionLog[]>(`/api/logs${query ? `?${query}` : ""}`);
+  },
+
+  createLog(payload: {
+    item_id: string;
+    completed_at?: string | null;
+    source?: CompletionSource;
+    note?: string | null;
+  }): Promise<CompletionLog> {
+    return request<CompletionLog>("/api/logs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  updateLog(
+    id: string,
+    payload: { completed_at?: string | null; note?: string | null },
+  ): Promise<CompletionLog> {
+    return request<CompletionLog>(`/api/logs/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deleteLog(id: string, hard = false): Promise<{ ok: boolean; id: string; hard: boolean }> {
+    return request(`/api/logs/${id}?hard=${hard ? "true" : "false"}`, { method: "DELETE" });
   },
 
   undo(token: string): Promise<UndoResponse> {

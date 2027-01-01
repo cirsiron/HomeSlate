@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from datetime import date
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -12,6 +13,10 @@ from app.container import AppServices
 from app.schemas import (
     BoardResponse,
     CompleteResponse,
+    CompletionLogCreate,
+    CompletionLogOut,
+    CompletionLogUpdate,
+    CompletionSource,
     ItemCreate,
     ItemOut,
     ItemStatus,
@@ -19,7 +24,11 @@ from app.schemas import (
     ItemUpdate,
     UndoResponse,
 )
-from app.services.items import InvalidItemStateError, ItemNotFoundError
+from app.services.items import (
+    InvalidItemStateError,
+    ItemNotFoundError,
+    LogNotFoundError,
+)
 
 router = APIRouter(prefix="/api", tags=["items"])
 
@@ -88,14 +97,71 @@ async def delete_item(
 @router.post("/items/{item_id}/complete", response_model=CompleteResponse)
 async def complete_item(
     item_id: str,
+    source: CompletionSource = Query(default="tablet"),
     services: AppServices = Depends(get_services),
 ) -> CompleteResponse:
     try:
-        return services.items.complete_item(item_id)
+        return services.items.complete_item(item_id, source=source)
     except ItemNotFoundError as exc:
         raise HTTPException(status_code=404, detail="事项不存在") from exc
     except InvalidItemStateError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.get("/logs", response_model=list[CompletionLogOut])
+async def list_logs(
+    target_date: date | None = Query(default=None, alias="date"),
+    days: int | None = Query(default=None, ge=1, le=365),
+    item_id: str | None = Query(default=None),
+    include_reverted: bool = Query(default=False),
+    services: AppServices = Depends(get_services),
+) -> list[CompletionLogOut]:
+    return services.items.list_logs(
+        target_date=target_date,
+        days=days,
+        item_id=item_id,
+        include_reverted=include_reverted,
+    )
+
+
+@router.post("/logs", response_model=CompletionLogOut, status_code=201)
+async def create_log(
+    payload: CompletionLogCreate,
+    services: AppServices = Depends(get_services),
+) -> CompletionLogOut:
+    try:
+        return services.items.create_log(payload)
+    except ItemNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="事项不存在") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.patch("/logs/{log_id}", response_model=CompletionLogOut)
+async def update_log(
+    log_id: str,
+    payload: CompletionLogUpdate,
+    services: AppServices = Depends(get_services),
+) -> CompletionLogOut:
+    try:
+        return services.items.update_log(log_id, payload)
+    except LogNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="留痕记录不存在") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.delete("/logs/{log_id}")
+async def delete_log(
+    log_id: str,
+    hard: bool = Query(default=False),
+    services: AppServices = Depends(get_services),
+) -> dict[str, Any]:
+    try:
+        services.items.delete_log(log_id, hard=hard)
+    except LogNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="留痕记录不存在") from exc
+    return {"ok": True, "id": log_id, "hard": hard}
 
 
 @router.post("/undo/{token}", response_model=UndoResponse)
