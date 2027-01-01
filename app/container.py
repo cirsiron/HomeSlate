@@ -14,6 +14,7 @@ from app.services.items import ItemService
 from app.services.llm import LLMService
 from app.services.scheduler import SchedulerService
 from app.services.songloft import SongloftClient
+from app.services.templates import TemplateService
 from app.services.undo import UndoService
 from app.services.voice import VoiceService
 from app.services.weather import WeatherService
@@ -33,6 +34,7 @@ class AppServices:
     scheduler_service: SchedulerService
     feishu: FeishuBotService
     album: AlbumService
+    templates: TemplateService
     weather: WeatherService
     apscheduler: AsyncIOScheduler | None = None
     scheduler_running: bool = False
@@ -49,6 +51,7 @@ def build_services(
     broker = EventBroker()
     undo = UndoService()
     album = AlbumService(settings, database, broker)
+    templates = TemplateService(database, broker)
     weather = WeatherService(settings, broker)
     items = ItemService(repository, broker, undo, settings)
     llm = LLMService(settings)
@@ -76,6 +79,7 @@ def build_services(
         scheduler_service=scheduler_service,
         feishu=feishu,
         album=album,
+        templates=templates,
         weather=weather,
         apscheduler=apscheduler,
         scheduler_running=bool(apscheduler and apscheduler.running),

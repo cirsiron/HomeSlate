@@ -5122,6 +5122,268 @@ a {
   color: var(--accent);
 }
 
+/* 内置采购与长周期模板（默认收起 + 可自定义替换） */
+.adm-tpl-box {
+  margin-bottom: 12px;
+  padding: 8px 10px;
+  border-radius: 14px;
+  background: var(--panel-strong);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.adm-tpl-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.adm-tpl-head-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.adm-tpl-head-left strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.adm-tpl-count {
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.adm-tpl-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.adm-tpl-toggle {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.adm-tpl-toggle:hover {
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+
+.adm-tpl-toggle.is-subtle {
+  color: var(--muted);
+}
+
+.adm-tpl-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+}
+
+.adm-tpl-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.adm-tpl-group-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.adm-tpl-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.adm-tpl-shop-chip {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 5px 11px;
+  font-size: 12px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  min-height: 30px;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.adm-tpl-shop-chip:hover:not(:disabled) {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.adm-tpl-shop-chip.is-added {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+  cursor: default;
+}
+
+.adm-tpl-routine-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.adm-tpl-routine-card {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  border-radius: 12px;
+  padding: 7px 10px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  cursor: pointer;
+  min-height: 44px;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.adm-tpl-routine-card:hover {
+  border-color: var(--accent-border);
+}
+
+.adm-tpl-routine-card.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.adm-tpl-routine-card strong {
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.adm-tpl-routine-card span {
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.adm-tpl-routine-card.is-active span {
+  color: var(--accent);
+}
+
+.adm-tpl-loaded {
+  margin-bottom: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.adm-tpl-loaded button {
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  flex: none;
+}
+
+/* 模板编辑弹窗 */
+.adm-tpl-modal {
+  max-width: 680px;
+  width: min(680px, 94vw);
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.adm-tpl-modal .adm-hero-textarea {
+  min-height: 84px;
+  max-height: 112px;
+  background: var(--panel-strong);
+  border: 1px solid var(--line);
+}
+
+.adm-tpl-edit-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 40vh;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.adm-tpl-edit-row {
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--panel-strong);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.adm-tpl-edit-row .adm-input {
+  background: var(--panel);
+  border: 1px solid var(--line);
+}
+
+.adm-tpl-edit-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 0.8fr) auto;
+  gap: 6px;
+  align-items: center;
+}
+
+.adm-tpl-edit-subgrid {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.adm-tpl-edit-subgrid .adm-input {
+  width: auto;
+  min-width: 82px;
+}
+
+.adm-tpl-edit-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 /* 响应式 */
 @media (max-width: 1024px) {
   .adm-console-left,
@@ -5151,8 +5413,13 @@ a {
   }
 
   .adm-trigger-grid,
-  .adm-grid-2 {
+  .adm-grid-2,
+  .adm-tpl-routine-grid {
     grid-template-columns: 1fr;
+  }
+
+  .adm-tpl-edit-grid {
+    grid-template-columns: 1fr 1fr;
   }
 
   .adm-service-grid,

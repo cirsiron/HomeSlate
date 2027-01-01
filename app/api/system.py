@@ -12,6 +12,7 @@ from app.schemas import (
     AlbumImportResult,
     AlbumSettings,
     HealthResponse,
+    HouseholdTemplates,
     WeatherResponse,
     WebhookListResponse,
     WebhookRegisterRequest,
@@ -158,4 +159,26 @@ async def calendar_ics(services: AppServices = Depends(get_services)) -> Respons
         media_type="text/calendar; charset=utf-8",
         headers={"Content-Disposition": 'inline; filename="homeslate.ics"'},
     )
+
+
+@router.get("/templates", response_model=HouseholdTemplates)
+async def get_templates(
+    services: AppServices = Depends(get_services),
+) -> HouseholdTemplates:
+    return services.templates.get()
+
+
+@router.put("/templates", response_model=HouseholdTemplates)
+async def save_templates(
+    payload: HouseholdTemplates,
+    services: AppServices = Depends(get_services),
+) -> HouseholdTemplates:
+    return services.templates.save(payload)
+
+
+@router.post("/templates/reset", response_model=HouseholdTemplates)
+async def reset_templates(
+    services: AppServices = Depends(get_services),
+) -> HouseholdTemplates:
+    return services.templates.reset()
 

@@ -10,11 +10,13 @@ import type {
   CompletionLog,
   CountdownMode,
   HealthResponse,
+  HouseholdTemplates,
   IngestResponse,
   ItemPayload,
   ItemStatus,
   ItemType,
   RecurrenceType,
+  RoutineTemplate,
   WeatherSnapshot,
 } from "../types";
 import {
@@ -605,6 +607,20 @@ export function Admin({
   const [addForm, setAddForm] = useState<FormState>(blankForm);
   const [adding, setAdding] = useState(false);
 
+  // 内置采购与长周期模板（默认收起 + 可自定义替换）
+  const [templates, setTemplates] = useState<HouseholdTemplates>({
+    shopping: [],
+    routines: [],
+    is_custom: false,
+  });
+  const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [activeTemplateId, setActiveTemplateId] = useState<string | null>(null);
+  const [quickAddingTitle, setQuickAddingTitle] = useState<string | null>(null);
+  const [tplModalOpen, setTplModalOpen] = useState(false);
+  const [tplShoppingText, setTplShoppingText] = useState("");
+  const [tplRoutinesDraft, setTplRoutinesDraft] = useState<RoutineTemplate[]>([]);
+  const [tplBusy, setTplBusy] = useState(false);
+
   // 编辑弹窗
   const [editing, setEditing] = useState<BoardItem | null>(null);
   const [editForm, setEditForm] = useState<FormState>(blankForm);
@@ -720,13 +736,22 @@ export function Admin({
     }
   }, [logsDate]);
 
+  const loadTemplates = useCallback(async () => {
+    try {
+      setTemplates(await api.getTemplates());
+    } catch {
+      // 忽略临时失败，保持已有模板
+    }
+  }, []);
+
   const refreshAll = useCallback(() => {
     void loadItems();
     void loadHealth();
     void loadWeather();
     void loadAlbum();
     void loadLogs();
-  }, [loadAlbum, loadHealth, loadItems, loadLogs, loadWeather]);
+    void loadTemplates();
+  }, [loadAlbum, loadHealth, loadItems, loadLogs, loadTemplates, loadWeather]);
 
   useLiveSync(refreshAll);
 
@@ -822,6 +847,7 @@ export function Admin({
     try {
       const created = await api.createItem(payload);
       setAddForm(blankForm());
+      setActiveTemplateId(null);
       notify(`已添加到看板：${created.title}`, "已通过 SSE 实时同步至客厅看板");
       await loadItems();
       await loadHealth();
@@ -829,6 +855,159 @@ export function Admin({
       setError(err instanceof Error ? err.message : "添加失败");
     } finally {
       setAdding(false);
+    }
+  };
+
+  // 模板：采购一键直加（防重复 + 撤销）
+  const activeListTitles = useMemo(
+    () =>
+      new Set(
+        items
+          .filter((i) => i.status === "active" && i.type === "list")
+          .map((i) => i.title.trim()),
+      ),
+    [items],
+  );
+
+  const handleQuickAddShopping = async (title: string) => {
+    const cleaned = title.trim();
+    if (!cleaned || activeListTitles.has(cleaned) || quickAddingTitle) return;
+    setQuickAddingTitle(cleaned);
+    setError(null);
+    try {
+      const created = await api.createItem({
+        type: "list",
+        title: cleaned,
+        due_at: null,
+        remind_at: null,
+        recurrence_type: "none",
+        recurrence_val: null,
+        is_lunar: false,
+        countdown_mode: "down",
+        remind_before_days: 0,
+        keep_active_on_complete: false,
+      });
+      await Promise.all([loadItems(), loadHealth()]);
+      notify(`已加入清单：${created.title}`, "点击右侧可撤销", () => {
+        setToast(null);
+        void api.deleteItem(created.id, true).then(() => {
+          void loadItems();
+          void loadHealth();
+        });
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "加入清单失败");
+    } finally {
+      setQuickAddingTitle(null);
+    }
+  };
+
+  // 模板：长周期与看护预填确认
+  const applyRoutineTemplate = (tpl: RoutineTemplate) => {
+    let dueValue = "";
+    if (tpl.type !== "countdown" && tpl.due_day_offset !== null && tpl.due_day_offset !== undefined) {
+      const target = new Date();
+      target.setDate(target.getDate() + tpl.due_day_offset);
+      const clockText = tpl.due_time || "09:00";
+      dueValue = `${target.getFullYear()}-${pad2(target.getMonth() + 1)}-${pad2(target.getDate())}T${clockText}`;
+    }
+    const nextForm: FormState = {
+      ...blankForm(),
+      type: tpl.type,
+      title: tpl.title,
+      due_at: dueValue,
+      remind_time: tpl.remind_time || "",
+      recurrence_type: tpl.recurrence_type,
+      weekdays:
+        tpl.recurrence_type === "weekly" && tpl.recurrence_val
+          ? tpl.recurrence_val.split(",").filter(Boolean)
+          : ["1", "3", "5"],
+      month_day:
+        tpl.recurrence_type === "monthly" && tpl.recurrence_val
+          ? tpl.recurrence_val
+          : "1",
+      year_md:
+        tpl.recurrence_type === "yearly" && tpl.recurrence_val
+          ? tpl.recurrence_val
+          : "",
+      interval_days:
+        tpl.recurrence_type === "interval_days" && tpl.recurrence_val
+          ? tpl.recurrence_val
+          : "30",
+      countdown_mode: tpl.countdown_mode || "down",
+      remind_before_days: tpl.remind_before_days ?? 0,
+      keep_active_on_complete: Boolean(tpl.keep_active_on_complete),
+    };
+    setAddForm(nextForm);
+    setActiveTemplateId(tpl.id);
+  };
+
+  const openTemplateEditor = () => {
+    setTplShoppingText(templates.shopping.join("\n"));
+    setTplRoutinesDraft(templates.routines.map((r) => ({ ...r })));
+    setTplModalOpen(true);
+  };
+
+  const addRoutineDraft = () => {
+    setTplRoutinesDraft((prev) => [
+      ...prev,
+      {
+        id: `tpl-${Date.now().toString(36)}`,
+        title: "",
+        hint: "",
+        type: "event",
+        recurrence_type: "interval_days",
+        recurrence_val: "30",
+        remind_time: "",
+        due_time: "09:00",
+        due_day_offset: 0,
+        countdown_mode: "down",
+        remind_before_days: 0,
+        keep_active_on_complete: false,
+      },
+    ]);
+  };
+
+  const handleSaveTemplates = async (event: FormEvent) => {
+    event.preventDefault();
+    const shopping = tplShoppingText
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    const routines = tplRoutinesDraft
+      .filter((r) => r.title.trim())
+      .map((r) => ({ ...r, title: r.title.trim(), hint: r.hint.trim() }));
+    setTplBusy(true);
+    setError(null);
+    try {
+      const saved = await api.saveTemplates({
+        shopping,
+        routines,
+        is_custom: true,
+      });
+      setTemplates(saved);
+      setTplModalOpen(false);
+      notify("已保存自定义模板", "其他家庭设备打开后台将自动同步");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "保存模板失败");
+    } finally {
+      setTplBusy(false);
+    }
+  };
+
+  const handleResetTemplates = async () => {
+    setTplBusy(true);
+    setError(null);
+    try {
+      const defaults = await api.resetTemplates();
+      setTemplates(defaults);
+      setTplShoppingText(defaults.shopping.join("\n"));
+      setTplRoutinesDraft(defaults.routines.map((r) => ({ ...r })));
+      notify("已恢复默认模板");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "恢复默认模板失败");
+    } finally {
+      setTplBusy(false);
     }
   };
 
@@ -1326,6 +1505,116 @@ export function Admin({
                   </div>
                   <span className="adm-card-sub">确定性直写 SQLite</span>
                 </div>
+
+                {/* 内置采购与长周期模板（默认收起 + 用户可自定义替换） */}
+                <div className="adm-tpl-box">
+                  <div className="adm-tpl-head">
+                    <div className="adm-tpl-head-left">
+                      <strong>常用模板</strong>
+                      <span className="adm-tpl-count adm-tabular">
+                        {templates.shopping.length} 采购 · {templates.routines.length} 维护
+                      </span>
+                    </div>
+                    <div className="adm-tpl-head-actions">
+                      {templatesOpen && (
+                        <button
+                          type="button"
+                          className="adm-tpl-toggle is-subtle"
+                          onClick={openTemplateEditor}
+                        >
+                          编辑模板
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="adm-tpl-toggle"
+                        onClick={() => setTemplatesOpen((v) => !v)}
+                        aria-expanded={templatesOpen}
+                      >
+                        {templatesOpen ? "收起模板" : "展开模板"}
+                      </button>
+                    </div>
+                  </div>
+
+                  {templatesOpen && (
+                    <div className="adm-tpl-body">
+                      <div className="adm-tpl-group">
+                        <span className="adm-tpl-group-label">
+                          厨房缺货接力（点击直接入清单）
+                        </span>
+                        <div className="adm-tpl-chip-row">
+                          {templates.shopping.map((title) => {
+                            const added = activeListTitles.has(title);
+                            return (
+                              <button
+                                key={title}
+                                type="button"
+                                className={`adm-tpl-shop-chip ${added ? "is-added" : ""}`}
+                                disabled={added || quickAddingTitle === title}
+                                onClick={() => void handleQuickAddShopping(title)}
+                              >
+                                {added && <CheckIcon size={12} strokeWidth={2.8} />}
+                                <span>{title}</span>
+                              </button>
+                            );
+                          })}
+                          {templates.shopping.length === 0 && (
+                            <span className="adm-tpl-count">
+                              暂无采购模板，可点右上「编辑模板」添加
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="adm-tpl-group">
+                        <span className="adm-tpl-group-label">
+                          长周期与看护（点击预填规则，确认后上屏）
+                        </span>
+                        <div className="adm-tpl-routine-grid">
+                          {templates.routines.map((tpl) => (
+                            <button
+                              key={tpl.id}
+                              type="button"
+                              className={`adm-tpl-routine-card ${
+                                activeTemplateId === tpl.id ? "is-active" : ""
+                              }`}
+                              onClick={() => applyRoutineTemplate(tpl)}
+                            >
+                              <strong>{tpl.title}</strong>
+                              <span>{tpl.hint || typeLabel(tpl.type)}</span>
+                            </button>
+                          ))}
+                          {templates.routines.length === 0 && (
+                            <span className="adm-tpl-count">
+                              暂无维护模板，可点右上「编辑模板」添加
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {activeTemplateId && (() => {
+                  const activeTpl = templates.routines.find((r) => r.id === activeTemplateId);
+                  if (!activeTpl) return null;
+                  return (
+                    <div className="adm-tpl-loaded" role="status">
+                      <span>
+                        已载入「{activeTpl.title} · {activeTpl.hint}」，确认日期后点击添加
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveTemplateId(null);
+                          setAddForm(blankForm());
+                        }}
+                      >
+                        清除
+                      </button>
+                    </div>
+                  );
+                })()}
 
                 <form onSubmit={(e) => void handleAdd(e)} className="adm-form-stack">
                   <ItemDynamicFields value={addForm} onChange={setAddForm} compact />
@@ -2167,6 +2456,225 @@ export function Admin({
                     disabled={logBusy}
                   >
                     {logBusy ? "正在保存..." : "保存修改"}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* 编辑常用模板弹窗 */}
+      {tplModalOpen && (
+        <div
+          className="modal-backdrop"
+          role="presentation"
+          onClick={() => setTplModalOpen(false)}
+        >
+          <form
+            onSubmit={(e) => void handleSaveTemplates(e)}
+            className="adm-card adm-tpl-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="编辑常用模板"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="adm-card-head">
+              <h3>编辑常用模板</h3>
+              <button
+                type="button"
+                className="adm-modal-close"
+                onClick={() => setTplModalOpen(false)}
+                aria-label="关闭"
+              >
+                <XIcon size={16} />
+              </button>
+            </div>
+
+            <div className="adm-form-stack">
+              <label className="adm-field">
+                <span>厨房缺货接力（每行一个，点击一键加入常驻清单）</span>
+                <textarea
+                  rows={4}
+                  className="adm-hero-textarea"
+                  value={tplShoppingText}
+                  onChange={(event) => setTplShoppingText(event.target.value)}
+                  placeholder={"买生抽\n买鲜牛奶\n买鸡蛋"}
+                />
+              </label>
+
+              <div className="adm-tpl-edit-head">
+                <span className="adm-tpl-group-label">长周期与看护模板</span>
+                <button
+                  type="button"
+                  className="adm-tpl-toggle"
+                  onClick={addRoutineDraft}
+                >
+                  + 新增模板
+                </button>
+              </div>
+
+              <div className="adm-tpl-edit-list">
+                {tplRoutinesDraft.map((tpl, idx) => {
+                  const updateDraft = (patch: Partial<RoutineTemplate>) => {
+                    setTplRoutinesDraft((prev) =>
+                      prev.map((row, i) => (i === idx ? { ...row, ...patch } : row)),
+                    );
+                  };
+                  return (
+                    <div className="adm-tpl-edit-row" key={tpl.id}>
+                      <div className="adm-tpl-edit-grid">
+                        <input
+                          type="text"
+                          className="adm-input adm-input-sm"
+                          value={tpl.title}
+                          onChange={(e) => updateDraft({ title: e.target.value })}
+                          placeholder="模板标题，如净水器换滤芯"
+                        />
+                        <input
+                          type="text"
+                          className="adm-input adm-input-sm"
+                          value={tpl.hint}
+                          onChange={(e) => updateDraft({ hint: e.target.value })}
+                          placeholder="短说明（留空自动生成）"
+                        />
+                        <select
+                          className="adm-input adm-input-sm"
+                          value={tpl.type}
+                          onChange={(e) =>
+                            updateDraft({ type: e.target.value as ItemType })
+                          }
+                        >
+                          <option value="event">日程</option>
+                          <option value="highlight">强提醒</option>
+                          <option value="countdown">纪念日</option>
+                          <option value="list">清单</option>
+                        </select>
+                        <button
+                          type="button"
+                          className="adm-modal-close"
+                          onClick={() =>
+                            setTplRoutinesDraft((prev) =>
+                              prev.filter((_, i) => i !== idx),
+                            )
+                          }
+                          aria-label={`删除模板 ${tpl.title || idx + 1}`}
+                        >
+                          <TrashIcon size={15} />
+                        </button>
+                      </div>
+
+                      {tpl.type !== "list" && (
+                        <div className="adm-tpl-edit-subgrid">
+                          <select
+                            className="adm-input adm-input-sm"
+                            value={tpl.recurrence_type}
+                            onChange={(e) =>
+                              updateDraft({
+                                recurrence_type: e.target.value as RecurrenceType,
+                              })
+                            }
+                          >
+                            <option value="none">不重复</option>
+                            <option value="daily">每天</option>
+                            <option value="weekly">每周</option>
+                            <option value="monthly">每月</option>
+                            <option value="yearly">每年</option>
+                            <option value="interval_days">间隔天</option>
+                          </select>
+
+                          {(tpl.recurrence_type === "interval_days" ||
+                            tpl.recurrence_type === "monthly" ||
+                            tpl.recurrence_type === "weekly" ||
+                            tpl.recurrence_type === "yearly") && (
+                            <input
+                              type="text"
+                              className="adm-input adm-input-sm adm-tabular"
+                              value={tpl.recurrence_val || ""}
+                              onChange={(e) =>
+                                updateDraft({ recurrence_val: e.target.value })
+                              }
+                              placeholder={
+                                tpl.recurrence_type === "interval_days"
+                                  ? "天数如 180"
+                                  : tpl.recurrence_type === "monthly"
+                                    ? "日期如 1"
+                                    : tpl.recurrence_type === "weekly"
+                                      ? "如 1,3,5"
+                                      : "如 05-20"
+                              }
+                            />
+                          )}
+
+                          {tpl.type === "countdown" ? (
+                            <input
+                              type="number"
+                              min={0}
+                              max={365}
+                              className="adm-input adm-input-sm adm-tabular"
+                              value={tpl.remind_before_days}
+                              onChange={(e) =>
+                                updateDraft({
+                                  remind_before_days: Number(e.target.value) || 0,
+                                })
+                              }
+                              placeholder="提前天数"
+                            />
+                          ) : (
+                            <>
+                              <input
+                                type="time"
+                                className="adm-input adm-input-sm adm-tabular"
+                                value={tpl.remind_time || ""}
+                                onChange={(e) =>
+                                  updateDraft({ remind_time: e.target.value || null })
+                                }
+                                title="默认播报时间"
+                              />
+                              <label className="adm-inline-rule adm-check-row">
+                                <input
+                                  type="checkbox"
+                                  checked={tpl.keep_active_on_complete}
+                                  onChange={(e) =>
+                                    updateDraft({
+                                      keep_active_on_complete: e.target.checked,
+                                    })
+                                  }
+                                />
+                                <span>多次计次</span>
+                              </label>
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="adm-modal-actions">
+                <button
+                  type="button"
+                  className="adm-btn-soft"
+                  onClick={() => void handleResetTemplates()}
+                  disabled={tplBusy}
+                >
+                  恢复默认
+                </button>
+                <div className="adm-modal-actions-right">
+                  <button
+                    type="button"
+                    className="adm-btn-soft"
+                    onClick={() => setTplModalOpen(false)}
+                  >
+                    取消
+                  </button>
+                  <button
+                    type="submit"
+                    className="adm-btn-terracotta"
+                    disabled={tplBusy}
+                  >
+                    {tplBusy ? "正在保存..." : "保存模板"}
                   </button>
                 </div>
               </div>

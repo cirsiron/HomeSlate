@@ -7,6 +7,7 @@ import type {
   CompletionLog,
   CompletionSource,
   HealthResponse,
+  HouseholdTemplates,
   IngestResponse,
   ItemPayload,
   ItemStatus,
@@ -188,6 +189,24 @@ export const api = {
     return request<IngestResponse>("/api/ingest", {
       method: "POST",
       body: form,
+    });
+  },
+
+  getTemplates(): Promise<HouseholdTemplates> {
+    return request<HouseholdTemplates>("/api/templates");
+  },
+
+  saveTemplates(payload: HouseholdTemplates): Promise<HouseholdTemplates> {
+    return request<HouseholdTemplates>("/api/templates", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  resetTemplates(): Promise<HouseholdTemplates> {
+    return request<HouseholdTemplates>("/api/templates/reset", {
+      method: "POST",
     });
   },
 };
