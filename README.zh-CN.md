@@ -26,7 +26,11 @@
 | --- | --- |
 | ![客厅看板浅色模式](docs/images/board-light.png) | ![客厅看板暗色模式](docs/images/board-dark.png) |
 
-| 控制台 · 事项控制台 | 控制台 · 系统与小爱 |
+| 客厅看板 · 海外家庭预设（英文 · °F） | 控制台 · 插件中心与家庭预设 |
+| --- | --- |
+| ![客厅看板海外预设](docs/images/board-global.png) | ![控制台插件中心](docs/images/admin-plugins.png) |
+
+| 控制台 · 事项控制台与常用模板 | 控制台 · 系统、小爱与晨间播报 |
 | --- | --- |
 | ![控制台事项管理](docs/images/admin-console.png) | ![控制台系统与小爱](docs/images/admin-system.png) |
 

@@ -26,7 +26,11 @@ speak to your smart speaker, drop a notification screenshot into chat, glance at
 | --- | --- |
 | ![Board Light Mode](docs/images/board-light.png) | ![Board Dark Mode](docs/images/board-dark.png) |
 
-| Console · Items & Smart Capture | Console · System & Voice |
+| Living Room Board · Global Preset (English · °F) | Console · Plugins Center & Presets |
+| --- | --- |
+| ![Board Global Preset](docs/images/board-global.png) | ![Admin Plugins Center](docs/images/admin-plugins.png) |
+
+| Console · Items, Templates & Smart Capture | Console · System, Voice & Briefing |
 | --- | --- |
 | ![Admin Console](docs/images/admin-console.png) | ![Admin System](docs/images/admin-system.png) |
 
