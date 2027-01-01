@@ -365,6 +365,14 @@ class WeatherForecastDay(BaseModel):
     uv_index: float | int | None = None
 
 
+class WeatherAlert(BaseModel):
+    id: str
+    title: str
+    kinds: list[Literal["cooling", "rain", "snow"]] = Field(default_factory=list)
+    drop_c: int | None = None
+    condition: str | None = None
+
+
 class WeatherResponse(BaseModel):
     available: bool
     stale: bool = True
@@ -373,6 +381,9 @@ class WeatherResponse(BaseModel):
     report_time: str | None = None
     refresh_minutes: int = 45
     active_window: str = "07:00-23:00"
+    alert_window: str = "06:00-12:00"
+    alert_drop_c: int = 6
+    morning_alert: WeatherAlert | None = None
     credits_remaining: int | None = None
     province: str | None = None
     city: str | None = None

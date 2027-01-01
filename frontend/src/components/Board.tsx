@@ -39,6 +39,8 @@ import {
   SlidersHorizontalIcon,
   SparkIcon,
   SunIcon,
+  ThermometerSnowflakeIcon,
+  UmbrellaIcon,
   WifiOffIcon,
   XIcon,
 } from "./Icons";
@@ -770,6 +772,11 @@ export function Board({
     return () => window.clearInterval(timer);
   }, []);
 
+  const currentHour = clock.getHours();
+  useEffect(() => {
+    void loadWeather();
+  }, [currentHour, loadWeather]);
+
   useEffect(
     () => () => {
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
@@ -872,6 +879,11 @@ export function Board({
     [board, hiddenHighlights],
   );
 
+  const visibleWeatherAlert =
+    weather?.morning_alert && !hiddenHighlights.has(weather.morning_alert.id)
+      ? weather.morning_alert
+      : null;
+
   const hideHighlight = (itemId: string) => {
     setHiddenHighlights((previous) => new Set(previous).add(itemId));
   };
@@ -925,9 +937,39 @@ export function Board({
   return (
     <div className="board-viewport">
       <div className="board-frame">
-        {/* 1. 可选超薄顶部「强提醒横幅」（关闭后完全卸载，主网格无缝撑满） */}
-        {visibleHighlights.length > 0 && (
+        {/* 1. 可选超薄顶部「强提醒横幅」（含早间天气突变主动关怀，关闭后主网格无缝撑满） */}
+        {(visibleWeatherAlert || visibleHighlights.length > 0) && (
           <div className="highlight-stack">
+            {visibleWeatherAlert && (
+              <div
+                className={`highlight-banner ${
+                  visibleWeatherAlert.kinds.includes("cooling")
+                    ? "is-weather-cooling"
+                    : "is-weather-rain"
+                }`}
+                key={visibleWeatherAlert.id}
+                role="status"
+              >
+                <span className="highlight-banner-icon">
+                  {visibleWeatherAlert.kinds.includes("cooling") ? (
+                    <ThermometerSnowflakeIcon size={14} />
+                  ) : (
+                    <UmbrellaIcon size={14} />
+                  )}
+                </span>
+                <p>
+                  {visibleWeatherAlert.title}
+                  <small> · 早间天气关怀</small>
+                </p>
+                <button
+                  type="button"
+                  onClick={() => hideHighlight(visibleWeatherAlert.id)}
+                  aria-label="关闭天气提醒"
+                >
+                  <XIcon size={15} />
+                </button>
+              </div>
+            )}
             {visibleHighlights.map((item) => (
               <div className="highlight-banner" key={item.id}>
                 <span className="highlight-banner-icon">

@@ -136,6 +136,14 @@ export interface WeatherForecastDay {
   uv_index: number | null;
 }
 
+export interface WeatherAlert {
+  id: string;
+  title: string;
+  kinds: Array<"cooling" | "rain" | "snow">;
+  drop_c: number | null;
+  condition: string | null;
+}
+
 export interface WeatherSnapshot {
   available: boolean;
   stale: boolean;
@@ -144,6 +152,9 @@ export interface WeatherSnapshot {
   report_time: string | null;
   refresh_minutes: number;
   active_window: string;
+  alert_window?: string;
+  alert_drop_c?: number;
+  morning_alert?: WeatherAlert | null;
   credits_remaining: number | null;
   province?: string | null;
   city?: string | null;

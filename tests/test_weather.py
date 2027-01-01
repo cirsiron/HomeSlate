@@ -147,4 +147,169 @@ def test_weather_api_endpoint_reads_cache(client) -> None:
     body = response.json()
     assert body["available"] is False
     assert body["active_window"] == "07:00-23:00"
+    assert body["alert_window"] == "06:00-12:00"
+    assert body["alert_drop_c"] == 6
+    assert body["morning_alert"] is None
     assert body["refresh_minutes"] == 45
+
+
+def test_morning_alert_rain_only_and_window_cutoff(tmp_path: Path) -> None:
+    svc = WeatherService(_make_settings(tmp_path))
+    with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
+        payload = _mock_response(temperature=10, weather="小雨")
+        mock_get.return_value = payload
+        asyncio.run(svc.refresh_if_due(datetime(2027, 1, 1, 7, 30, tzinfo=TZ)))
+
+        morning = svc.get_snapshot(datetime(2027, 1, 1, 8, 0, tzinfo=TZ))
+        alert = morning["morning_alert"]
+        assert alert is not None
+        assert alert["kinds"] == ["rain"]
+        assert "小雨" in alert["title"]
+        assert "带伞" in alert["title"]
+
+        # 12:00 起早间提醒自动收起
+        afternoon = svc.get_snapshot(datetime(2027, 1, 1, 12, 0, tzinfo=TZ))
+        assert afternoon["morning_alert"] is None
+
+        # 05:59 尚未进入早间提醒窗口
+        early = svc.get_snapshot(datetime(2027, 1, 1, 5, 59, tzinfo=TZ))
+        assert early["morning_alert"] is None
+
+
+def test_morning_alert_cooling_vs_yesterday_and_combined_rain(tmp_path: Path) -> None:
+    svc = WeatherService(_make_settings(tmp_path))
+    request = httpx.Request("GET", "https://uapis.cn/api/v1/misc/weather?forecast=true")
+
+    yesterday_resp = httpx.Response(
+        200,
+        json={
+            "city": "北京市",
+            "weather": "晴",
+            "temperature": 16,
+            "temp_min": 6,
+            "temp_max": 18,
+            "forecast": [
+                {
+                    "date": "2026-12-31",
+                    "temp_max": 18,
+                    "temp_min": 6,
+                    "weather_day": "晴",
+                    "weather_night": "晴",
+                }
+            ],
+        },
+        request=request,
+    )
+    today_cooling_rain_resp = httpx.Response(
+        200,
+        json={
+            "city": "北京市",
+            "weather": "中雨",
+            "temperature": 8,
+            "temp_min": 2,
+            "temp_max": 10,
+            "forecast": [
+                {
+                    "date": "2027-01-01",
+                    "temp_max": 10,
+                    "temp_min": 2,
+                    "weather_day": "中雨",
+                    "weather_night": "多云",
+                }
+            ],
+        },
+        request=request,
+    )
+
+    with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
+        mock_get.return_value = yesterday_resp
+        asyncio.run(svc.refresh_if_due(datetime(2026, 12, 31, 14, 0, tzinfo=TZ)))
+
+        mock_get.return_value = today_cooling_rain_resp
+        asyncio.run(svc.refresh_if_due(datetime(2027, 1, 1, 7, 15, tzinfo=TZ)))
+
+        snap = svc.get_snapshot(datetime(2027, 1, 1, 8, 30, tzinfo=TZ))
+        alert = snap["morning_alert"]
+        assert alert is not None
+        assert alert["kinds"] == ["cooling", "rain"]
+        assert alert["drop_c"] == 8
+        assert "降温 8°C" in alert["title"]
+        assert "中雨" in alert["title"]
+        assert "添衣带伞" in alert["title"]
+
+
+def test_morning_alert_forecast_tomorrow_cooling_without_history(tmp_path: Path) -> None:
+    svc = WeatherService(_make_settings(tmp_path))
+    request = httpx.Request("GET", "https://uapis.cn/api/v1/misc/weather?forecast=true")
+    resp = httpx.Response(
+        200,
+        json={
+            "city": "北京市",
+            "weather": "晴",
+            "temperature": 12,
+            "temp_min": 4,
+            "temp_max": 15,
+            "forecast": [
+                {
+                    "date": "2027-01-01",
+                    "temp_max": 15,
+                    "temp_min": 4,
+                    "weather_day": "晴",
+                    "weather_night": "多云",
+                },
+                {
+                    "date": "2027-01-02",
+                    "temp_max": 8,
+                    "temp_min": 0,
+                    "weather_day": "多云",
+                    "weather_night": "晴",
+                },
+            ],
+        },
+        request=request,
+    )
+    with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
+        mock_get.return_value = resp
+        asyncio.run(svc.refresh_if_due(datetime(2027, 1, 1, 7, 10, tzinfo=TZ)))
+
+        alert = svc.get_snapshot(datetime(2027, 1, 1, 8, 0, tzinfo=TZ))["morning_alert"]
+        assert alert is not None
+        assert alert["kinds"] == ["cooling"]
+        assert alert["drop_c"] == 7
+        assert "明日将降温 7°C" in alert["title"]
+
+
+def test_morning_alert_ignores_mild_weather(tmp_path: Path) -> None:
+    svc = WeatherService(_make_settings(tmp_path))
+    request = httpx.Request("GET", "https://uapis.cn/api/v1/misc/weather?forecast=true")
+    resp = httpx.Response(
+        200,
+        json={
+            "city": "北京市",
+            "weather": "晴",
+            "temperature": 12,
+            "temp_min": 5,
+            "temp_max": 15,
+            "forecast": [
+                {
+                    "date": "2027-01-01",
+                    "temp_max": 15,
+                    "temp_min": 5,
+                    "weather_day": "晴",
+                    "weather_night": "多云",
+                },
+                {
+                    "date": "2027-01-02",
+                    "temp_max": 11,
+                    "temp_min": 3,
+                    "weather_day": "多云",
+                    "weather_night": "晴",
+                },
+            ],
+        },
+        request=request,
+    )
+    with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
+        mock_get.return_value = resp
+        asyncio.run(svc.refresh_if_due(datetime(2027, 1, 1, 7, 10, tzinfo=TZ)))
+        assert svc.get_snapshot(datetime(2027, 1, 1, 8, 0, tzinfo=TZ))["morning_alert"] is None

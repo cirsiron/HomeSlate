@@ -387,3 +387,25 @@ export function CheckCircleIcon(props: IconProps) {
   );
 }
 
+export function UmbrellaIcon(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M22 12a10.06 10.06 1 0 0-20 0Z" />
+      <path d="M12 12v8a2 2 0 0 0 4 0" />
+      <path d="M12 2v1" />
+    </svg>
+  );
+}
+
+export function ThermometerSnowflakeIcon(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M10 14.76V4.5a2 2 0 1 0-4 0v10.26a4 4 0 1 0 4 0Z" />
+      <path d="M8 10v7" />
+      <path d="M17 5v10" />
+      <path d="m14 8 3 2 3-2" />
+      <path d="m14 12 3-2 3 2" />
+    </svg>
+  );
+}
+

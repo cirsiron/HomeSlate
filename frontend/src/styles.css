@@ -1400,6 +1400,36 @@ a {
   opacity: 1;
 }
 
+.highlight-banner.is-weather-rain {
+  background: rgba(59, 130, 246, 0.11);
+  color: #1e4b8f;
+}
+
+.highlight-banner.is-weather-rain .highlight-banner-icon {
+  background: rgba(59, 130, 246, 0.16);
+  color: #2563eb;
+}
+
+[data-theme="night"] .highlight-banner.is-weather-rain {
+  background: rgba(59, 130, 246, 0.18);
+  color: #dbeafe;
+}
+
+[data-theme="night"] .highlight-banner.is-weather-rain .highlight-banner-icon {
+  background: rgba(96, 165, 250, 0.24);
+  color: #93c5fd;
+}
+
+.highlight-banner.is-weather-cooling {
+  background: var(--terracotta-soft);
+  color: var(--terracotta-text);
+}
+
+.highlight-banner.is-weather-cooling .highlight-banner-icon {
+  background: rgba(217, 107, 67, 0.2);
+  color: var(--terracotta);
+}
+
 .board-error {
   flex: none;
   display: flex;
