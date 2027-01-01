@@ -6,6 +6,7 @@ import { useLocale } from "../i18n";
 import { useLiveSync } from "../hooks/useLiveSync";
 import { AlbumImportButton } from "./AlbumImportButton";
 import { PluginsTab } from "./PluginsTab";
+import { PendingInbox } from "./PendingInbox";
 import type { Theme } from "../theme";
 import type {
   AlbumSettings,
@@ -20,6 +21,7 @@ import type {
   ItemStatus,
   ItemType,
   MealDayEntry,
+  PendingAction,
   PluginManifest,
   PluginsState,
   RecurrenceType,
@@ -66,6 +68,7 @@ import {
 
 type AdminTab = "console" | "album" | "plugins" | "system";
 type FilterKey =
+  | "pending"
   | "all"
   | "highlight"
   | "event"
@@ -611,6 +614,10 @@ export function Admin({
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   const [items, setItems] = useState<BoardItem[]>([]);
+  const [pendingActions, setPendingActions] = useState<PendingAction[]>([]);
+  const [pendingBusyId, setPendingBusyId] = useState<string | null>(null);
+  const [provenanceItem, setProvenanceItem] = useState<BoardItem | null>(null);
+  const [lightboxImage, setLightboxImage] = useState<{ url: string; label: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [filterKey, setFilterKey] = useState<FilterKey>("all");
@@ -796,8 +803,17 @@ export function Admin({
     }
   }, []);
 
+  const loadPending = useCallback(async () => {
+    try {
+      setPendingActions(await api.getPending("pending"));
+    } catch {
+      setPendingActions([]);
+    }
+  }, []);
+
   const refreshAll = useCallback(() => {
     void loadItems();
+    void loadPending();
     void loadHealth();
     void loadWeather();
     void loadAlbum();
@@ -805,7 +821,17 @@ export function Admin({
     void loadTemplates();
     void loadBriefingPreview();
     void loadPlugins();
-  }, [loadAlbum, loadBriefingPreview, loadHealth, loadItems, loadLogs, loadPlugins, loadTemplates, loadWeather]);
+  }, [
+    loadAlbum,
+    loadBriefingPreview,
+    loadHealth,
+    loadItems,
+    loadLogs,
+    loadPending,
+    loadPlugins,
+    loadTemplates,
+    loadWeather,
+  ]);
 
   const hasPlugin = useCallback(
     (id: string) =>
@@ -833,6 +859,7 @@ export function Admin({
   const counts = useMemo(() => {
     const active = items.filter((i) => i.status === "active");
     return {
+      pending: pendingActions.length,
       all: active.length,
       highlight: active.filter((i) => i.type === "highlight").length,
       event: active.filter((i) => i.type === "event").length,
@@ -842,7 +869,7 @@ export function Admin({
       logs: todayLogsCount,
       archived: items.filter((i) => i.status === "archived").length,
     };
-  }, [items, todayLogsCount]);
+  }, [items, pendingActions.length, todayLogsCount]);
 
   const filteredItems = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
@@ -884,8 +911,12 @@ export function Admin({
             result.item.keep_active_on_complete ? " · 多次计次" : ""
           }`,
         );
-        await loadItems();
-        await loadHealth();
+        await Promise.all([loadItems(), loadHealth(), loadPending()]);
+      } else if (result.needs_review) {
+        setIngestText("");
+        setIngestFile(null);
+        notify(result.message, tr("请在「待确认」中核对后上屏", "Verify in Review Inbox"));
+        await Promise.all([loadPending(), loadHealth()]);
       } else {
         notify(result.message);
       }
@@ -1584,8 +1615,22 @@ export function Admin({
                 </form>
 
                 {ingestResult && !ingestResult.item && (
-                  <div className="adm-ingest-note">
+                  <div
+                    className={`adm-ingest-note ${ingestResult.needs_review ? "is-review" : ""}`}
+                  >
                     <strong>{ingestResult.message}</strong>
+                    {ingestResult.needs_review && (
+                      <button
+                        type="button"
+                        className="adm-btn-sage adm-btn-sm"
+                        onClick={() => setFilterKey("pending")}
+                      >
+                        {tr(
+                          `去确认 (${Math.max(1, counts.pending)})`,
+                          `Review (${Math.max(1, counts.pending)})`,
+                        )}
+                      </button>
+                    )}
                     {ingestResult.candidates.length > 0 && (
                       <span>候选：{ingestResult.candidates.join("、")}</span>
                     )}
@@ -1765,6 +1810,7 @@ export function Admin({
               <div className="adm-filter-row" role="tablist" aria-label={tr("事项筛选", "Filter items")}>
                 {(
                   [
+                    ["pending", tr("待确认", "Review")],
                     ["all", tr("全部", "All")],
                     ["highlight", tr("强提醒", "Alerts")],
                     ["event", tr("日程", "Events")],
@@ -1780,7 +1826,9 @@ export function Admin({
                     type="button"
                     role="tab"
                     aria-selected={filterKey === key}
-                    className={`adm-filter-pill ${filterKey === key ? "is-active" : ""}`}
+                    className={`adm-filter-pill ${filterKey === key ? "is-active" : ""} ${
+                      key === "pending" && counts.pending > 0 ? "is-pending-alert" : ""
+                    }`}
                     onClick={() => setFilterKey(key)}
                   >
                     <span>{label}</span>
@@ -1789,7 +1837,43 @@ export function Admin({
                 ))}
               </div>
 
-              {filterKey === "logs" ? (
+              {filterKey === "pending" ? (
+                <PendingInbox
+                  pending={pendingActions}
+                  busyId={pendingBusyId}
+                  onApprove={async (id, mode, override) => {
+                    setPendingBusyId(id);
+                    try {
+                      const res = await api.approvePending(id, { mode, payload: override });
+                      await Promise.all([loadPending(), loadItems(), loadHealth()]);
+                      notify(
+                        mode === "apply" && res.pending.action_kind === "update"
+                          ? tr(`已合并更新：${res.item?.title || ""}`, `Merged: ${res.item?.title || ""}`)
+                          : mode === "keep_both"
+                            ? tr(`已保留两条并上屏：${res.item?.title || ""}`, `Kept both: ${res.item?.title || ""}`)
+                            : tr(`已确认上屏：${res.item?.title || ""}`, `Approved: ${res.item?.title || ""}`),
+                      );
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : tr("操作失败", "Failed"));
+                    } finally {
+                      setPendingBusyId(null);
+                    }
+                  }}
+                  onDismiss={async (id) => {
+                    setPendingBusyId(id);
+                    try {
+                      await api.dismissPending(id);
+                      await Promise.all([loadPending(), loadHealth()]);
+                      notify(tr("已忽略该待确认记录", "Dismissed draft"));
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : tr("操作失败", "Failed"));
+                    } finally {
+                      setPendingBusyId(null);
+                    }
+                  }}
+                  onOpenImage={(url, label) => setLightboxImage({ url, label })}
+                />
+              ) : filterKey === "logs" ? (
                 <div className="adm-logs-panel">
                   <div className="adm-logs-toolbar">
                     <div className="adm-logs-date-nav">
@@ -2066,6 +2150,16 @@ export function Admin({
                         </div>
 
                         <div className="adm-item-actions">
+                          {(item.source_raw || item.source_image) && (
+                            <button
+                              type="button"
+                              className="adm-provenance-btn"
+                              onClick={() => setProvenanceItem(item)}
+                              title={tr("查看原始依据", "View source")}
+                            >
+                              {tr("依据", "Src")}
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => openEdit(item)}
@@ -2849,6 +2943,83 @@ export function Admin({
               </div>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* 原始依据溯源弹窗 */}
+      {provenanceItem && (
+        <div
+          className="modal-backdrop"
+          onClick={() => setProvenanceItem(null)}
+        >
+          <div
+            className="modal-card adm-provenance-modal"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-head">
+              <h3>{tr("原始依据溯源", "Source Provenance")}</h3>
+              <button
+                type="button"
+                className="ghost-button"
+                onClick={() => setProvenanceItem(null)}
+              >
+                <XIcon size={16} />
+              </button>
+            </div>
+            <div className="adm-prov-body">
+              <div className="adm-prov-meta">
+                <strong>{provenanceItem.title}</strong>
+                {provenanceItem.source_channel && (
+                  <span className="adm-pending-channel">
+                    {provenanceItem.source_channel === "voice"
+                      ? tr("小爱语音", "Xiaoai")
+                      : provenanceItem.source_channel === "feishu"
+                        ? tr("飞书", "Feishu")
+                        : tr("控制台", "Admin")}
+                  </span>
+                )}
+              </div>
+              {provenanceItem.source_raw && (
+                <pre className="adm-prov-raw">{provenanceItem.source_raw}</pre>
+              )}
+              {provenanceItem.source_image && (
+                <img
+                  className="adm-prov-img"
+                  src={api.uploadImageUrl(provenanceItem.source_image)}
+                  alt={provenanceItem.title}
+                />
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 原图放大预览 */}
+      {lightboxImage && (
+        <div
+          className="modal-backdrop"
+          onClick={() => setLightboxImage(null)}
+        >
+          <div
+            className="modal-card adm-provenance-modal"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-head">
+              <h3>{lightboxImage.label || tr("原始截图", "Original image")}</h3>
+              <button
+                type="button"
+                className="ghost-button"
+                onClick={() => setLightboxImage(null)}
+              >
+                <XIcon size={16} />
+              </button>
+            </div>
+            <img
+              className="adm-prov-img"
+              src={lightboxImage.url}
+              alt={lightboxImage.label}
+            />
+          </div>
         </div>
       )}
 

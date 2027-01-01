@@ -35,6 +35,8 @@ export interface BoardItem {
   keep_active_on_complete: boolean;
   status: ItemStatus;
   source_raw: string | null;
+  source_image?: string | null;
+  source_channel?: string | null;
   created_at: string;
   updated_at: string;
   completed_at: string | null;
@@ -145,6 +147,7 @@ export interface BoardResponse {
   meal_plan?: MealDayEntry[];
   kid_chores?: KidChoresState | null;
   external_events?: ExternalCalendarEvent[];
+  pending_count?: number;
 }
 
 export interface BriefingPreview {
@@ -196,11 +199,43 @@ export interface UndoResponse {
   message: string;
 }
 
+export interface PendingDiffField {
+  field: string;
+  before: unknown;
+  after: unknown;
+}
+
+export interface PendingAction {
+  id: string;
+  action_kind: "create" | "update" | "delete_rule";
+  target_item_id: string | null;
+  target_item: BoardItem | null;
+  payload: Record<string, unknown>;
+  reasons: string[];
+  risk_level: "low" | "medium" | "high";
+  diff: PendingDiffField[];
+  source_raw: string | null;
+  source_image: string | null;
+  source_channel: string;
+  status: "pending" | "approved" | "kept_both" | "dismissed";
+  created_at: string;
+  resolved_at: string | null;
+}
+
+export interface PendingApproveResponse {
+  ok: boolean;
+  mode: string;
+  item: BoardItem | null;
+  pending: PendingAction;
+}
+
 export interface IngestResponse {
   intent: string;
   message: string;
   item: BoardItem | null;
   candidates: string[];
+  needs_review?: boolean;
+  pending_action?: PendingAction | null;
 }
 
 export interface HealthResponse {
@@ -210,6 +245,7 @@ export interface HealthResponse {
   time: string;
   revision: number;
   items_active: number;
+  pending_count?: number;
   scheduler_running: boolean;
   llm_configured: boolean;
   songloft_configured: boolean;

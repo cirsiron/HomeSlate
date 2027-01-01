@@ -56,6 +56,10 @@ export function useLiveSync(onChange: () => void) {
         lastSignal = Date.now();
         callbackRef.current();
       });
+      source.addEventListener("pending_changed", () => {
+        lastSignal = Date.now();
+        callbackRef.current();
+      });
       source.onerror = () => {
         setConnected(false);
         source?.close();

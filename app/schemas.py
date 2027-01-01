@@ -194,6 +194,8 @@ class ItemUpdate(BaseModel):
 class ItemOut(ItemFields):
     id: str
     status: ItemStatus
+    source_image: str | None = None
+    source_channel: str | None = None
     created_at: str
     updated_at: str
     completed_at: str | None = None
@@ -206,6 +208,41 @@ class ItemOut(ItemFields):
     target_date: str | None = None
     today_count: int = 0
     last_completed_at: str | None = None
+
+
+class PendingDiffFieldOut(BaseModel):
+    field: str
+    before: object = None
+    after: object = None
+
+
+class PendingActionOut(BaseModel):
+    id: str
+    action_kind: Literal["create", "update", "delete_rule"]
+    target_item_id: str | None = None
+    target_item: ItemOut | None = None
+    payload: dict
+    reasons: list[str] = Field(default_factory=list)
+    risk_level: Literal["low", "medium", "high"] = "medium"
+    diff: list[PendingDiffFieldOut] = Field(default_factory=list)
+    source_raw: str | None = None
+    source_image: str | None = None
+    source_channel: str = "admin"
+    status: Literal["pending", "approved", "kept_both", "dismissed"] = "pending"
+    created_at: str
+    resolved_at: str | None = None
+
+
+class PendingApproveRequest(BaseModel):
+    mode: Literal["apply", "keep_both"] = "apply"
+    payload: dict | None = None
+
+
+class PendingApproveResponse(BaseModel):
+    ok: bool
+    mode: str
+    item: ItemOut | None = None
+    pending: PendingActionOut
 
 
 class CompletionLogOut(BaseModel):
@@ -288,6 +325,7 @@ class BoardResponse(BaseModel):
     meal_plan: list[dict[str, str]] = Field(default_factory=list)
     kid_chores: dict | None = None
     external_events: list[dict] = Field(default_factory=list)
+    pending_count: int = 0
 
 
 class AlbumPhoto(BaseModel):
@@ -377,6 +415,8 @@ class IngestResponse(BaseModel):
     message: str
     item: ItemOut | None = None
     candidates: list[str] = Field(default_factory=list)
+    needs_review: bool = False
+    pending_action: PendingActionOut | None = None
 
 
 class HealthResponse(BaseModel):
@@ -386,6 +426,7 @@ class HealthResponse(BaseModel):
     time: str
     revision: int
     items_active: int
+    pending_count: int = 0
     scheduler_running: bool
     llm_configured: bool
     songloft_configured: bool

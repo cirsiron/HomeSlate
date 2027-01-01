@@ -3938,12 +3938,12 @@ a {
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
+  gap: 5px;
+  padding: 5px 10px;
   border-radius: 999px;
   background: #f4f2ed;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 500;
   transition: background-color 0.15s ease, color 0.15s ease;
 }
@@ -6026,5 +6026,391 @@ a {
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+}
+
+/* ======================== Pending Review Gate & Provenance ======================== */
+.hero-admin-btn {
+  position: relative;
+}
+
+.hero-pending-dot {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--terracotta);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+  box-shadow: 0 1px 4px rgba(217, 107, 67, 0.45);
+}
+
+.adm-filter-pill.is-pending-alert:not(.is-active) {
+  background: var(--terracotta-soft);
+  color: var(--terracotta-text);
+  box-shadow: inset 0 0 0 1px rgba(217, 107, 67, 0.35);
+}
+
+.adm-ingest-note.is-review {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: var(--terracotta-soft);
+  color: var(--terracotta-text);
+  border: 1px solid rgba(217, 107, 67, 0.25);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+
+.adm-pending-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.adm-pending-card {
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--panel-strong);
+  border: 1px solid var(--line-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.adm-pending-card.is-risk-high {
+  border-left: 3px solid var(--terracotta);
+}
+
+.adm-pending-card.is-risk-medium {
+  border-left: 3px solid #d97706;
+}
+
+.adm-pending-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.adm-pending-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.adm-risk-pill {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.adm-risk-pill.is-high {
+  background: var(--terracotta-soft);
+  color: var(--terracotta-text);
+}
+
+.adm-risk-pill.is-medium {
+  background: rgba(217, 119, 6, 0.14);
+  color: #b45309;
+}
+
+[data-theme="night"] .adm-risk-pill.is-medium {
+  color: #fbbf24;
+}
+
+.adm-pending-kind {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.adm-pending-channel {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--muted);
+  border: 1px solid var(--line);
+}
+
+.adm-pending-time {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.adm-pending-reasons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.adm-reason-chip {
+  font-size: 11px;
+  font-weight: 500;
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--muted);
+  border: 1px solid var(--line);
+}
+
+.adm-pending-summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 15px;
+  color: var(--ink);
+}
+
+.adm-pending-summary > span.adm-tabular {
+  font-size: 13px;
+  color: var(--terracotta);
+  font-weight: 600;
+}
+
+.adm-pending-edit {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+}
+
+.adm-pending-edit .adm-check-inline {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 640px) {
+  .adm-pending-edit {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.adm-diff-box {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.adm-diff-head {
+  color: var(--muted);
+}
+
+.adm-diff-head strong {
+  color: var(--ink);
+}
+
+.adm-diff-row {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) 16px minmax(0, 1fr);
+  gap: 6px;
+  align-items: center;
+}
+
+.adm-diff-field {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.adm-diff-before {
+  color: var(--muted);
+  text-decoration: line-through;
+  background: rgba(125, 122, 114, 0.08);
+  padding: 2px 6px;
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+
+.adm-diff-arrow {
+  text-align: center;
+  color: var(--muted);
+}
+
+.adm-diff-after {
+  color: var(--accent);
+  font-weight: 600;
+  background: var(--accent-soft);
+  padding: 2px 6px;
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+
+.adm-pending-source {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--panel) 72%, transparent);
+  border: 1px dashed var(--line-strong);
+}
+
+.adm-source-label {
+  font-weight: 600;
+  flex: none;
+}
+
+.adm-source-raw {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.adm-source-img-btn {
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.adm-pending-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.adm-btn-sage {
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #ffffff;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 14px;
+  cursor: pointer;
+}
+
+.adm-btn-sage:disabled {
+  opacity: 0.6;
+}
+
+.adm-btn-ghost-danger {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 6px 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.adm-btn-ghost-danger:hover {
+  color: #dc2626;
+  background: rgba(220, 38, 38, 0.08);
+}
+
+.adm-provenance-btn {
+  border: 1px solid var(--line-strong);
+  background: var(--panel);
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  width: auto !important;
+  height: auto !important;
+  white-space: nowrap;
+}
+
+.adm-provenance-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.adm-provenance-modal {
+  max-width: min(560px, calc(100vw - 24px));
+  width: 100%;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.adm-provenance-modal .modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.adm-provenance-modal .modal-head h3 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.adm-provenance-modal .ghost-button {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+
+.adm-prov-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.adm-prov-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.adm-prov-raw {
+  margin: 0;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--panel-strong);
+  border: 1px solid var(--line);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--font);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink);
+}
+
+.adm-prov-img {
+  max-width: 100%;
+  max-height: 60vh;
+  border-radius: 12px;
+  object-fit: contain;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
 }
 

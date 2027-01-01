@@ -16,6 +16,7 @@ from app.domain.lunar_dates import day_calendar_meta, next_holiday_info, upcomin
 from app.schemas import CompletionSource, IngestResponse, ItemCreate, VoiceAction
 from app.services.items import ItemService
 from app.services.llm import LLMService
+from app.services.review_gate import assess_review_gate
 from app.services.songloft import SongloftClient
 from app.services.weather import WeatherService
 from app.services.voice_parser import (
@@ -275,6 +276,7 @@ class VoiceService:
             undo_scope=message.device_id or "voice",
             active_rows=active_rows,
             source="voice",
+            apply_review_gate=True,
         )
         reply = clip_tts(result.reply or action.tts_reply or "已处理")
         await self.songloft.send_tts(
@@ -290,6 +292,8 @@ class VoiceService:
         *,
         image_path: Path | None = None,
         source: CompletionSource = "admin",
+        force_review: bool = False,
+        bypass_review: bool = False,
     ) -> IngestResponse:
         now = now_local()
         active_rows, active_context = self._active_context()
@@ -312,14 +316,18 @@ class VoiceService:
             if fallback is not None:
                 action = fallback
         raw = text.strip()
-        if image_path is not None:
-            raw = f"{raw}\n{image_path}".strip()
+        image_name = image_path.name if image_path is not None else None
+        if image_path is not None and not raw:
+            raw = f"[图片] {image_name}"
         result = self.execute_action(
             action,
             raw_text=raw,
             undo_scope="h5",
             active_rows=active_rows,
             source=source,
+            source_image=image_name,
+            apply_review_gate=not bypass_review,
+            force_review=force_review,
         )
         return result.response
 
@@ -352,6 +360,9 @@ class VoiceService:
         undo_scope: str,
         active_rows: list[dict[str, Any]],
         source: CompletionSource = "voice",
+        source_image: str | None = None,
+        apply_review_gate: bool = False,
+        force_review: bool = False,
     ) -> ExecutionResult:
         if action.intent == "undo":
             entry = self.items.undo.pop_scope(undo_scope)
@@ -391,10 +402,64 @@ class VoiceService:
                     **raw_new,
                     source_raw=raw_text,
                 )
+                if apply_review_gate:
+                    decision = assess_review_gate(
+                        payload.model_dump(),
+                        active_rows,
+                        raw_text=raw_text,
+                        source_image=source_image,
+                        source_channel=source,
+                        force_review=force_review,
+                    )
+                    if decision.needs_review:
+                        # On pure reschedule phrases, preserve the existing item's clean title if user didn't give a better one
+                        proposed_dict = payload.model_dump()
+                        if decision.action_kind == "update" and decision.duplicate is not None:
+                            target_row = decision.duplicate.item
+                            if decision.duplicate.is_reschedule and target_row.get("title"):
+                                proposed_dict["title"] = str(target_row["title"])
+                        pending = self.items.create_pending_action(
+                            action_kind=decision.action_kind,
+                            payload=proposed_dict,
+                            reasons=decision.reasons,
+                            risk_level=decision.risk_level,
+                            target_item_id=(
+                                str(decision.duplicate.item["id"])
+                                if decision.duplicate is not None
+                                else None
+                            ),
+                            source_raw=raw_text,
+                            source_image=source_image,
+                            source_channel=source,
+                        )
+                        if decision.action_kind == "update" and decision.duplicate is not None:
+                            target_title = str(decision.duplicate.item.get("title") or payload.title)
+                            msg = f"检测到与「{target_title}」相似或改期，已放入待确认收件箱"
+                            tts = f"已放入待确认，是否更新{target_title}"
+                        elif "image_extract" in decision.reasons:
+                            msg = f"图片识别结果「{payload.title}」已放入待确认收件箱，请核对日期/剂量后上屏"
+                            tts = f"图片已识别，请核对后上屏"
+                        elif "medical_dosage" in decision.reasons:
+                            msg = f"涉及用药剂量「{payload.title}」，已放入待确认收件箱，请核对后上屏"
+                            tts = f"涉及用药，已放待确认"
+                        else:
+                            msg = f"「{payload.title}」已放入待确认收件箱，请核对后上屏"
+                            tts = f"已放入待确认，请核对"
+                        return ExecutionResult(
+                            response=IngestResponse(
+                                intent="pending_review",
+                                message=msg,
+                                needs_review=True,
+                                pending_action=pending,
+                            ),
+                            reply=clip_tts(tts, limit=40),
+                        )
                 record = self.items.create_item(
                     payload,
                     undo_scope=undo_scope,
                     source_raw=raw_text,
+                    source_image=source_image,
+                    source_channel=source,
                 )
             except (ValidationError, ValueError) as exc:
                 logger.warning("创建事项校验失败: %s", exc)

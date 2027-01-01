@@ -137,12 +137,12 @@ def test_voice_complete_does_not_archive_and_marks_done(client, monkeypatch):
 
 def test_voice_ambiguous_and_llm_guardrails(client, monkeypatch):
     client.post(
-        "/api/xiaoai/webhook",
-        json=webhook_payload("看板记一下交水费", 50),
+        "/api/items",
+        json={"type": "list", "title": "交水费", "recurrence_type": "none"},
     )
     client.post(
-        "/api/xiaoai/webhook",
-        json=webhook_payload("看板记一下交水费通知", 51),
+        "/api/items",
+        json={"type": "list", "title": "交水费通知", "recurrence_type": "none"},
     )
     ambiguous = client.post(
         "/api/xiaoai/webhook",
