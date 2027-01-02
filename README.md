@@ -36,35 +36,35 @@ speak to your smart speaker, drop a notification screenshot into chat, glance at
 | --- | --- |
 | ![Admin Console](docs/images/admin-console.png) | ![Admin System](docs/images/admin-system.png) |
 
-## Built for Real Multi-Generational Households
+## Built for Real Everyday Households
 
-![5 high-frequency household scenarios and 2 deliberate non-goals](docs/images/scenarios-bento.png)
+![5 everyday household problems HomeSlate solves and 2 things we skip](docs/images/scenarios-bento-en.png)
 
 <details>
 <summary>Read text version of the scenarios</summary>
 
-1. **Cross-generational care handoff (never miss or double-dose)**: Track vitamin D3, fever medicine, baby feeds, and blood pressure pills with timestamps and multi-dose counters (`keep_active_on_complete`). Anyone passing by can see whether it was already given and when.
-2. **Distilling noisy group chats**: Drop school, daycare, or property-management screenshots into Feishu or `/admin` (including medicine box photos to auto-extract dosage & frequency). Key dates turn straight into a top alert banner or scheduled voice reminder.
-3. **Kitchen shortage → phone order relay**: Call out what just ran out (soy sauce, milk, diapers) or tap a customizable 1-click shopping template; the person placing the online order checks the list once and clears it.
-4. **Cultural dates, holidays & weather care**: Lunar birthdays, statutory holiday/makeup-workday badges (`休` / `班`), 24 solar terms, and morning cooling (≥ 6°C) / rain banners keep everyone prepared.
-5. **Long-cycle home maintenance**: Water filter replacements, AC cleaning, utility payments, pet deworming, and car insurance renewals live quietly on `interval_days` / `monthly` / `yearly` rules until they actually matter.
+1. **Shared family calendar sync**: Merge Google, Apple iCloud, Outlook, and school `.ics` feeds onto one calm wall display, color-coded by family member (`Alice` / `Leo`).
+2. **School flyers & email overload**: Forward PDFs, flyers, or read-only IMAP school emails into `/drop`. Extracted dates and changes wait in Review Inbox with before/after diff before posting.
+3. **"What's for dinner?" & grocery relay**: A compact today's dinner pill opens a 7-day meal plan, paired with 1-tap grocery templates anyone at home can add.
+4. **Care logs & weather heads-up**: Timestamped vitamin & fever-med logs prevent double-dosing; free Open-Meteo alerts warn of rain or sudden drops (`°F` / `°C`).
+5. **Long-cycle home maintenance**: HVAC filters, car service, pet meds, and insurance renewals stay quiet on deterministic rules (`interval_days` / `monthly` / `yearly`) until due.
 
-**What we deliberately do NOT build**: no chore-point gamification or performance tracking between family members; no complex multi-level menus that grandparents will abandon in three days.
+**What we skip**: no ads, feeds, or attention traps; no mandatory chore policing (kid chores & star rewards are strictly opt-in via plugin).
 
 </details>
 
 ## A Typical Day
 
-![Typical day timeline across family members](docs/images/typical-day-timeline.png)
+![Typical day timeline for a global household](docs/images/typical-day-timeline-en.png)
 
 <details>
 <summary>Read text version of the timeline</summary>
 
-- **07:30 · Before heading out (grandparents & kids)**: The tablet wakes up showing weather, any cooling/rain banner, holiday/makeup badges, and today's items. Kids long-press to check off water bottles and vitamins.
-- **12:15 · Lunch break (working parents)**: Forward a school notice or medicine box photo into Feishu or `/admin`; check off the groceries requested from home.
-- **15:00 · Afternoon at home (elders)**: Scheduled TTS announces medication time; reply by voice or ask *"was blood pressure medicine taken?"* / *"how many feeds today?"* — no phone app needed.
-- **19:30 · After dinner (everyone)**: Grandma's lunar birthday countdown and upcoming filter replacement show up cleanly; once the checklist empties, the board becomes an ad-free family photo frame.
-- **23:00 · Late night (quiet standby)**: Switches to dark mode and sleeps; runs `00:05` recurrence rotation and `03:00` compressed SQLite backup automatically.
+- **07:30 · Morning rush (parents & kids)**: The tablet wakes up with `52°F` weather, rain heads-up, and school drop-off. Long-press 0.5s to check off water bottles.
+- **12:15 · Midday break (working parent)**: Forward a school flyer via `/drop` or read-only IMAP; review extracted dates & diffs before posting to the wall.
+- **15:30 · After school (kids)**: Color-coded soccer & piano events sync from Google/iCloud `.ics` feeds; optional kid chores earn stars.
+- **18:30 · Dinner & evening (everyone)**: Check the dinner pill and tomorrow's prep; once lists clear, the board becomes an ad-free family photo frame.
+- **22:00 · Quiet hours (night standby)**: Dark mode & silent TTS overnight; runs `00:05` recurrence rollover and `03:00` compressed SQLite backup automatically.
 
 </details>
 
