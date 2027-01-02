@@ -13,7 +13,7 @@ def test_plugins_list_defaults_and_presets(client):
     res = client.get("/api/plugins")
     assert res.status_code == 200
     body = res.json()
-    assert len(body["plugins"]) == 11
+    assert len(body["plugins"]) == 13
     assert len(body["presets"]) == 3
     enabled = set(body["enabled_plugins"])
     # China defaults ON, Global optional plugins OFF

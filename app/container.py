@@ -9,6 +9,7 @@ from app.database import Database
 from app.plugins import BUILTIN_PLUGINS, PLUGIN_PRESETS, PluginHost
 from app.repository import ItemRepository
 from app.services.album import AlbumService
+from app.services.email_intake import EmailIntakeService
 from app.services.events import EventBroker
 from app.services.feishu import FeishuBotService
 from app.services.ics_import import IcsImportService
@@ -16,6 +17,7 @@ from app.services.items import ItemService
 from app.services.kid_chores import KidChoresService
 from app.services.llm import LLMService
 from app.services.meal_plan import MealPlanService
+from app.services.quiet_hours import QuietHoursService
 from app.services.scheduler import SchedulerService
 from app.services.songloft import SongloftClient
 from app.services.templates import TemplateService
@@ -44,6 +46,8 @@ class AppServices:
     meal_plan: MealPlanService
     kid_chores: KidChoresService
     ics_import: IcsImportService
+    quiet_hours: QuietHoursService
+    email_intake: EmailIntakeService
     apscheduler: AsyncIOScheduler | None = None
     scheduler_running: bool = False
 
@@ -64,6 +68,8 @@ def build_services(
     meal_plan = MealPlanService(database, broker)
     kid_chores = KidChoresService(database, broker)
     ics_import = IcsImportService(settings, database, broker)
+    quiet_hours = QuietHoursService(database, broker)
+    email_intake = EmailIntakeService(database, broker)
     weather = WeatherService(settings, broker)
     items = ItemService(
         repository,
@@ -77,7 +83,7 @@ def build_services(
     )
     llm = LLMService(settings)
     songloft = SongloftClient(settings)
-    voice = VoiceService(items, llm, songloft, settings, weather=weather)
+    voice = VoiceService(items, llm, songloft, settings, weather=weather, plugins=plugins)
     scheduler_service = SchedulerService(
         repository=repository,
         broker=broker,
@@ -86,6 +92,7 @@ def build_services(
         settings=settings,
         weather=weather,
         plugins=plugins,
+        quiet_hours=quiet_hours,
     )
     feishu = FeishuBotService(settings, voice)
     return AppServices(
@@ -107,6 +114,8 @@ def build_services(
         meal_plan=meal_plan,
         kid_chores=kid_chores,
         ics_import=ics_import,
+        quiet_hours=quiet_hours,
+        email_intake=email_intake,
         apscheduler=apscheduler,
         scheduler_running=bool(apscheduler and apscheduler.running),
     )

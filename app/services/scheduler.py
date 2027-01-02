@@ -37,6 +37,7 @@ class SchedulerService:
         settings: Settings,
         weather: WeatherService | None = None,
         plugins: Any | None = None,
+        quiet_hours: Any | None = None,
     ) -> None:
         self.repository = repository
         self.broker = broker
@@ -45,6 +46,7 @@ class SchedulerService:
         self.settings = settings
         self.weather = weather
         self.plugins = plugins
+        self.quiet_hours = quiet_hours
 
     async def run_daily_rotation(self, now: datetime | None = None) -> dict[str, int]:
         now = now or now_local()
@@ -145,9 +147,17 @@ class SchedulerService:
             if not self.songloft.configured:
                 skipped += 1
                 continue
+            if self.quiet_hours is not None:
+                allowed, reason = self.quiet_hours.can_send_tts(now)
+                if not allowed:
+                    logger.info("免打扰/频控跳过播报（%s）：%s", reason, row.get("title"))
+                    skipped += 1
+                    continue
             text = self._reminder_text(row, now)
             ok = await self.songloft.send_tts(text)
             if ok:
+                if self.quiet_hours is not None:
+                    self.quiet_hours.record_tts_sent()
                 self.repository.update(
                     row["id"],
                     {

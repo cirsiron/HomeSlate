@@ -116,6 +116,27 @@ BUILTIN_PLUGINS: list[PluginManifest] = [
         default_enabled=False,
         configurable=True,
     ),
+    PluginManifest(
+        id="parcel-codes",
+        name_zh="快递取件码自动识别",
+        name_en="Parcel Pickup Codes",
+        desc_zh="确定性识别菜鸟/丰巢/兔喜/顺丰等取件码短信，直接上屏、取完长按销项。",
+        desc_en="Deterministically extracts parcel locker pickup codes onto the checklist with zero LLM cost.",
+        category="productivity",
+        regions=("zh-CN",),
+        default_enabled=True,
+    ),
+    PluginManifest(
+        id="email-intake",
+        name_zh="只读邮箱通知导入",
+        name_en="Read-Only Email Intake",
+        desc_zh="只读拉取学校/物业未读邮件（IMAP readonly），统一送入「待确认」收件箱核对。",
+        desc_en="Strictly read-only IMAP polling for school/community notices into the Review Inbox.",
+        category="channel",
+        regions=("*",),
+        default_enabled=False,
+        configurable=True,
+    ),
 ]
 
 PLUGIN_PRESETS: list[PluginPreset] = [
@@ -134,6 +155,7 @@ PLUGIN_PRESETS: list[PluginPreset] = [
             "morning-briefing",
             "voice-xiaoai",
             "channel-feishu",
+            "parcel-codes",
         ),
     ),
     PluginPreset(
