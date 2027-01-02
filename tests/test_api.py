@@ -212,5 +212,9 @@ def test_ingest_llm_success_without_item_falls_back(client, monkeypatch):
     assert body["intent"] == "create"
     assert body["item"] is not None
     assert body["item"]["title"] == "带娃体检"
-    assert body["item"]["due_at"].startswith((datetime.now().date() + timedelta(days=1)).isoformat())
+    from app.time_utils import local_date, now_local
+
+    assert body["item"]["due_at"].startswith(
+        (local_date(now_local()) + timedelta(days=1)).isoformat()
+    )
     assert datetime.fromisoformat(body["item"]["due_at"]).time() == time(3, 0)
