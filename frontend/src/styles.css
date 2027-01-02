@@ -1987,16 +1987,18 @@ a {
 
 /* 右上：合并日程卡（今日安排 + 即将到来） */
 .schedule-panel {
-  flex: 1.15;
+  flex: 1.75;
 }
 
 .today-list {
+  flex: 0 0 auto;
   display: flex;
   flex-direction: column;
   justify-content: flex-start;
   gap: 6px;
   overflow-y: auto;
   min-height: 0;
+  max-height: 62%;
   scrollbar-width: thin;
 }
 
@@ -2078,14 +2080,14 @@ a {
 
 /* 即将到来区块 */
 .upcoming-section {
-  flex: none;
-  margin-top: 12px;
-  padding-top: 10px;
+  flex: 1 1 auto;
+  margin-top: 10px;
+  padding-top: 8px;
   border-top: 1px solid var(--line);
   display: flex;
   flex-direction: column;
   min-height: 0;
-  max-height: 52%;
+  overflow: hidden;
 }
 
 .upcoming-section-head {
@@ -2294,7 +2296,8 @@ a {
 
 /* 右下：常驻清单 / 宽幅居家瞬间卡片 */
 .moments-panel {
-  flex: 1;
+  flex: 0.78;
+  min-height: 190px;
 }
 
 .mode-pill-btn {
@@ -2815,16 +2818,19 @@ a {
   }
 
   .today-list {
+    flex: none;
+    max-height: none;
     overflow-y: visible;
+  }
+
+  .upcoming-section {
+    flex: none;
+    max-height: none;
   }
 
   .moments-panel {
     flex: none;
     min-height: 260px;
-  }
-
-  .upcoming-section {
-    max-height: none;
   }
 
   .admin-top-grid {
@@ -5927,9 +5933,24 @@ a {
 
 /* Interactive GitHub Pages demo top strip (zero overlap with board controls) */
 .demo-page-wrap {
-  min-height: 100vh;
+  min-height: 100dvh;
   max-width: 100%;
   overflow-x: clip;
+  display: flex;
+  flex-direction: column;
+}
+
+@media (min-width: 901px) {
+  .demo-page-wrap {
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  .demo-page-wrap .board-viewport {
+    flex: 1;
+    min-height: 0;
+    height: auto;
+  }
 }
 
 .demo-floating-bar {
